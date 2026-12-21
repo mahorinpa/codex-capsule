@@ -29,6 +29,7 @@ jobs:
           PY
           sha256sum --check *.zip.sha256
           unzip -t *.zip
+          test "$(unzip -Z1 *.zip | wc -l)" -eq 71
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
