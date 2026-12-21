@@ -113,3 +113,14 @@ test('retry transient asset failures only, never retry corrupt archives or apply
   opts.fetchZip=async()=>{calls++;throw Object.assign(Error(),{reason:'archive'});};
   assert.equal((await run()).reason,'archive');assert.equal(calls,4);assert.equal(applies,1);
 });
+
+test('hot update replaces the v0.3.10 dictionary for all locales',async()=>{
+  const {getPresentationScript}=await import('../agy-capsule/agy_capsule/ui.mjs');
+  const {runInNewContext}=await import('node:vm');
+  const ctx={__agyCapsulePresentation:{version:118}};
+  runInNewContext(getPresentationScript(),ctx);
+  const {dictionaries}=ctx.__agyCapsulePresentation;
+  for(const locale of ['en','zh-CN','zh-TW']){
+    for(const key of ['checkedAuto','checkedManual','retryAt'])assert.ok(dictionaries[locale][key]);
+  }
+});
