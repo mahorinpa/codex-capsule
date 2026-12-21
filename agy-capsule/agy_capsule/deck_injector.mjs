@@ -688,6 +688,8 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
         #deck-metrics-strip .dk-compaction-row > :nth-child(2) { margin-left: auto; color: var(--foreground, #ebebeb); font-weight: 500; }
         #deck-metrics-strip .dk-compaction-row[hidden] { display: none; }
         #deck-metrics-strip .dk-speed-setting-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: var(--agy-section-gap); padding-top: 0; border-top: 0; color: var(--muted-foreground, #8e8e93); font-size: 13.5px; }
+        #deck-metrics-strip [data-el="versionRow"] { flex-wrap: nowrap; white-space: nowrap; gap: 6px; }
+        #deck-metrics-strip [data-el="versionCheck"] { flex: none; white-space: nowrap; }
         #deck-metrics-strip .dk-speed-setting-toggle { min-width: 34px; padding: 2px 7px; border: 1px solid color-mix(in srgb, var(--foreground, #ddd) 20%, transparent); border-radius: 999px; background: transparent; color: var(--foreground, #ddd); font: inherit; font-size: 11px; cursor: pointer; }
         #deck-metrics-strip .dk-speed-setting-toggle[aria-pressed="true"] { border-color: color-mix(in srgb, #4ea84e 55%, transparent); color: light-dark(#16803c, #75d99a); background: color-mix(in srgb, #4ea84e 13%, transparent); }
         #deck-metrics-strip .dk-speed-setting-toggle:hover { background: color-mix(in srgb, var(--foreground, #ddd) 10%, transparent); }
@@ -2391,7 +2393,7 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
     if (!row.hidden) {
       const name = row.querySelector('[data-el="versionName"]');
       const button = row.querySelector('[data-el="versionCheck"]');
-      name.textContent = 'Codex Capsule v'+u.currentVersion;
+      name.textContent = 'v'+u.currentVersion;
       button.disabled = !!u.checking || u.install?.status === 'updating';
       button.textContent = u.checking ? labels.versionChecking : u.checkResult?.status==='current' ? labels.versionUpToDate : labels.versionCheck;
     }

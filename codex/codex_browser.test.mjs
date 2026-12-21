@@ -72,7 +72,7 @@ try {
       memoizedProps: { conversationId: firstThread },
     };
   }, { firstThread, secondThread });
-  let update={currentVersion:'0.3.9',notifyUpdates:true}, clicked='';
+  let update={currentVersion:'0.3.12',notifyUpdates:true}, clicked='';
   let mounted = false, notices = 0;
   let observedId;
   let secondThreadHasUsage = false;
@@ -111,7 +111,7 @@ try {
     return true;
   }, readUpdateState:()=>({state:update,sig:JSON.stringify(update)}),
     onUpdateAction:a=>{
-      if(a.type==='check')update.update={currentVersion:'0.3.9',latestVersion:'0.4.0',releaseUrl:'https://github.com/mahorinpa/codex-capsule/releases/tag/v0.4.0'};
+      if(a.type==='check')update.update={currentVersion:'0.3.12',latestVersion:'0.4.0',releaseUrl:'https://github.com/mahorinpa/codex-capsule/releases/tag/v0.4.0'};
       if(a.type==='install')clicked=a.version;
     }, get mountNotice() { return notices ? '' : 'Installed OK'; }, onNoticeShown() { notices++; }, composerOrigin: () => origin, onMounted: value => { mounted ||= value; } });
   injector = startInjector();
@@ -160,7 +160,7 @@ try {
   await host.locator('[data-upd=update]').click({timeout:4000});
   for(let i=0;i<15&&!clicked;i++){await injector.tick();await delay(100);}
   assert.equal(clicked,'0.4.0');
-  update={currentVersion:'0.3.9',notifyUpdates:true};
+  update={currentVersion:'0.3.12',notifyUpdates:true,lastCheck:Date.now(),lastSource:'auto'};
   await updatePill.waitFor({state:'hidden',timeout:8000});
   await pill.hover();
   const fraction = panel.locator('[data-k=usedFrac]');
@@ -202,6 +202,21 @@ try {
     await pill.hover();
     await panel.waitFor({state:'visible'});
     assert.ok((await panel.innerText()).includes(context));
+    assert.doesNotMatch(await panel.innerText(),/undefined/);
+    const row=panel.locator('[data-el=versionRow]');
+    assert.equal(await row.locator('[data-el=versionName]').innerText(),'v0.3.12');
+    assert.equal(await row.evaluate(el=>{
+      const before=el.style.maxWidth;
+      el.style.maxWidth='180px';
+      const fits=[...el.children].every(child=>{
+        const range=document.createRange();
+        range.selectNodeContents(child);
+        return range.getClientRects().length===1;
+      }) && el.scrollWidth<=el.clientWidth+1;
+      el.style.maxWidth=before;
+      return fits;
+    }),true,expected+' single-line version and update button');
+    if(process.env.CAPSULE_ROW_PREVIEW && expected==='zh-CN') await panel.screenshot({path:process.env.CAPSULE_ROW_PREVIEW});
     if(process.env.CAPSULE_PREVIEW_DIR && lang!=='fr-FR') await preview(page,expected);
     await page.mouse.move(6,6);
   }
