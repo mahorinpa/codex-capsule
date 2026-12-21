@@ -1,0 +1,45 @@
+name: Publish Codex Capsule v0.3.12
+on:
+  push:
+    branches: [release/v0.3.12]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dc401366f1a3c63df2786ac551e4141e326638e2
+          persist-credentials: false
+      - name: Package tracked files without directory entries
+        run: |
+          test "$(git rev-parse HEAD)" = "dc401366f1a3c63df2786ac551e4141e326638e2"
+          python3 - <<'PY'
+          import hashlib, pathlib, subprocess, zipfile
+          dest = pathlib.Path('codex-capsule-0.3.12-windows-x64.zip')
+          paths = subprocess.check_output(['git','ls-files']).decode().splitlines()
+          assert len(paths)==71
+          with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for name in paths:
+                  data = subprocess.check_output(['git','show','HEAD:'+name])
+                  z.writestr(name,data)
+          pathlib.Path(str(dest)+'.sha256').write_text(hashlib.sha256(dest.read_bytes()).hexdigest()+'  '+dest.name+'\n')
+          PY
+          sha256sum --check *.zip.sha256
+          unzip -t *.zip
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'EOF'
+          ### 更新内容
+          - 主浮窗移除重复的产品名称，版本号和「检查更新」按钮保持在同一行。
+          - 修复热更新后检查时间前显示 undefined 的问题，保留上次检查时间和结果。
+          - 增加简体中文、繁体中文和英文的窄窗排版测试。
+
+          ### 升级方法
+          在胶囊中点击「检查更新」，然后选择「更新」。手动安装请解压下方 Windows ZIP，运行 `Install.cmd`。
+          EOF
+          gh release create v0.3.12 *.zip *.zip.sha256 --target dc401366f1a3c63df2786ac551e4141e326638e2 --latest --title 'Codex Capsule v0.3.12 · 精简版本栏，修复更新提示' --notes-file notes.md
