@@ -53,8 +53,14 @@ Choose **This chat** or **All chats**, then all time, 5 min, 30 min, 5 h or 24 h
 ## Install
 
 1. Install the Microsoft Store edition of Codex and [Node.js](https://nodejs.org/) 22.4 or newer. The installer uses Windows PowerShell 5.1 and .NET Framework.
-2. Download the [Windows ZIP](https://github.com/mahorinpa/codex-capsule/releases/download/v0.3.7/codex-capsule-0.3.7-windows-x64.zip) from [**Releases**](https://github.com/mahorinpa/codex-capsule/releases/tag/v0.3.7), or choose **Code → Download ZIP** for the source. Extract the entire folder and run `Install.cmd`.
+2. Download the [Windows ZIP](https://github.com/mahorinpa/codex-capsule/releases/download/v0.3.8/codex-capsule-0.3.8-windows-x64.zip) from [**Releases**](https://github.com/mahorinpa/codex-capsule/releases/tag/v0.3.8), or choose **Code → Download ZIP** for the source. Extract the entire folder and run `Install.cmd`.
 3. Fully quit Codex, including the tray instance, then open it normally. On a fresh launch, Codex may close and reopen once. The capsule appears when the composer is visible.
+
+After extraction, compare the ZIP SHA-256 with the matching .sha256 release asset before running anything. After reopening Codex, open a chat. A brief confirmation appears above the capsule on the first verified mount. To check again, run the command below.
+
+~~~powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\CodexCapsule\app\Get-CapsuleStatus.ps1" -WaitSeconds 30
+~~~
 
 > [!IMPORTANT]
 > Use this on a trusted computer. The watcher reopens Codex with a local DevTools port on 127.0.0.1. Other local processes could use that port to control the app. The installer registers a per-user logon task named `CodexCapsuleWatcher`. It does not patch the official application.
@@ -68,7 +74,7 @@ Upgrades keep the prior app under `%LOCALAPPDATA%\CodexCapsule\previous-*` and r
 [Windows agent guide](docs/windows-install.md) · [Response file](install.response.json)
 
 ~~~text
-Install Codex Capsule from https://github.com/mahorinpa/codex-capsule/releases/tag/v0.3.7. Follow docs/windows-install.md and use install.response.json. Run the read-only checks first. Do not quit Codex or modify shortcuts. Report the version, watcher status and whether embedding was verified. After installation, explain automatic speed tracking and when to correct a misidentified tier.
+Install Codex Capsule from https://github.com/mahorinpa/codex-capsule/releases/tag/v0.3.8. Follow docs/windows-install.md and use install.response.json. Run the read-only checks first. Do not quit Codex or modify shortcuts. Report the version, watcher status and whether embedding was verified. After installation, explain automatic speed tracking and when to correct a misidentified tier.
 ~~~
 
 ## Local data

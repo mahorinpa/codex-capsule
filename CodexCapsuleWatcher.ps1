@@ -1,4 +1,4 @@
-param([switch]$Once, [int]$IntervalSeconds = 2, [switch]$AutoEmbed)
+﻿param([switch]$Once, [int]$IntervalSeconds = 2, [switch]$AutoEmbed)
 $ErrorActionPreference = 'Stop'
 $watchStarted = [DateTime]::UtcNow
 $root = $PSScriptRoot
@@ -43,6 +43,31 @@ $lastDiscovery = [DateTime]::MinValue
 $executable = ''
 $packageChecked = [DateTime]::MinValue
 $launchReported = $false
+
+$lastReceipt = ''
+$lastWrite = [DateTime]::MinValue
+$version = (Get-Content (Join-Path $root 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
+function Save-CapsuleStatus([string]$State) {
+  $client = if ($tracked -and !$tracked.Process.HasExited) { $tracked.Process }
+  $worker = if ($child -and !$child.HasExited) { $child }
+  if ($State -eq 'verified' -and (!$client -or !$worker)) { $State = 'waiting' }
+  $receipt = "$State/$($client.Id)/$($worker.Id)"
+  if ($receipt -eq $script:lastReceipt -and ([datetime]::UtcNow-$script:lastWrite).TotalSeconds -lt 15) { return }
+  $path = Join-Path $logDir 'status.json'
+  try {
+    $record = [ordered]@{ version=$version; state=$State; verified=($State -eq 'verified')
+      updatedUtc=[datetime]::UtcNow.ToString('o'); watcherPid=$PID; desktopPid=$client.Id; sidecarPid=$worker.Id
+      watcherStart=(Get-Process -Id $PID).StartTime.ToUniversalTime().Ticks.ToString()
+      desktopStart=$(if ($client) { $client.StartTime.ToUniversalTime().Ticks.ToString() })
+      sidecarStart=$(if ($worker) { $worker.StartTime.ToUniversalTime().Ticks.ToString() })
+    }
+    [IO.File]::WriteAllText("$path.tmp",($record | ConvertTo-Json -Compress))
+    if ([IO.File]::Exists($path)) { [IO.File]::Replace("$path.tmp",$path,"$path.bak"); [IO.File]::Delete("$path.bak") }
+    else { [IO.File]::Move("$path.tmp",$path) }
+    $script:lastReceipt = $receipt
+    $script:lastWrite = [datetime]::UtcNow
+  } catch { Write-Warning $_.Exception.Message }
+}
 
 function Write-WatcherLog([string]$Message) {
   Add-Content -LiteralPath $watcherLog -Value "$(Get-Date -Format o) $Message" -Encoding UTF8
@@ -130,6 +155,7 @@ try {
       if ((-not $child -or $child.HasExited) -and ([DateTime]::UtcNow - $lastPollStarted).TotalSeconds -ge 5) {
         Stop-CapsuleChild
         $env:CODEX_CDP_PORT_FILE = $portFile
+        $env:CAPSULE_RUN_ID = [guid]::NewGuid().ToString('N')
         $child = [CapsuleBackground]::Start($node, ('"' + $server + '"'), $root, (Join-Path $logDir 'server'))
         $launchReported = $false
         $lastPollStarted = [DateTime]::UtcNow
@@ -137,13 +163,17 @@ try {
       }
       if (!$launchReported -and $child -and !$child.HasExited) {
         $tail = Get-Content -LiteralPath (Join-Path $logDir 'server.err.log') -Tail 10 -ErrorAction SilentlyContinue
-        if ($tail -match 'composer mounted, toolbar geometry verified') {
+        if ($tail -match ("composer mounted, toolbar geometry verified run=" + $env:CAPSULE_RUN_ID + '$') -and !$tracked.Process.HasExited -and !$child.HasExited) {
           Write-WatcherLog "Verified inline capsule in Codex pid=$($tracked.Process.Id)"
           $launchReported = $true
           $lastRestart = [DateTime]::MinValue
         }
       }
-    } else { Stop-CapsuleChild }
+    } else { Stop-CapsuleChild; $launchReported = $false }
+    if (!$Once) {
+      $status = if ($launchReported) { 'verified' } elseif ($portFile) { 'checking_composer' } elseif (Test-Path -LiteralPath $pauseFile) { 'paused' } elseif ($tracked -and $tracked.Kind -eq 'Debug' -and (Get-CapsuleAge $tracked) -lt 30000) { 'checking_composer' } elseif ($tracked) { 'restart_required' } else { 'waiting' }
+      Save-CapsuleStatus $status
+    }
     if ($Once) { Write-Output $state; break }
     $delay = if ($tracked -and !$tracked.Process.HasExited) { [Math]::Max(1,$IntervalSeconds)*1000 } else { 300 }
     while ($delay -gt 0) {
@@ -155,7 +185,8 @@ try {
   } while ($true)
 } finally {
   Stop-CapsuleChild
-  if ($ownsMutex) { $mutex.ReleaseMutex() }
+  if ($ownsMutex) { if (!$Once) { Save-CapsuleStatus 'stopped' }; $mutex.ReleaseMutex() }
   $stopSignal.Dispose()
   $mutex.Dispose()
 }
+

@@ -53,8 +53,14 @@ Codex Capsule 仅将 agy-capsule 的**对话框内嵌胶囊**移植到 Windows �
 ## 安装
 
 1. 准备 Microsoft Store 版 Codex 和 [Node.js](https://nodejs.org/) 22.4 或更高版本。安装器使用系统自带的 Windows PowerShell 5.1 和 .NET Framework。
-2. 在 [**Releases**](https://github.com/mahorinpa/codex-capsule/releases/tag/v0.3.7) 下载 [Windows 安装包](https://github.com/mahorinpa/codex-capsule/releases/download/v0.3.7/codex-capsule-0.3.7-windows-x64.zip)，或用 **Code → Download ZIP** 下载源码。完整解压后双击 `Install.cmd`。
+2. 在 [**Releases**](https://github.com/mahorinpa/codex-capsule/releases/tag/v0.3.8) 下载 [Windows 安装包](https://github.com/mahorinpa/codex-capsule/releases/download/v0.3.8/codex-capsule-0.3.8-windows-x64.zip)，或用 **Code → Download ZIP** 下载源码。完整解压后双击 `Install.cmd`。
 3. 完全退出 Codex，包括托盘中的实例，再正常打开。冷启动时可能自动关闭并重开一次。进入有输入框的页面即可看到胶囊。
+
+运行前请核对 ZIP 的 SHA-256 与同版 .sha256 文件。重开 Codex 并进入对话后，首次验证成功时，胶囊上方会短暂显示确认提示。可用以下命令再次查询。
+
+~~~powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\CodexCapsule\app\Get-CapsuleStatus.ps1" -WaitSeconds 30
+~~~
 
 > [!IMPORTANT]
 > 仅建议在可信设备上安装。监视器会通过 127.0.0.1 上的本地 DevTools 端口接入 Codex，其他本机进程也可能通过该端口控制应用。安装器会注册当前用户的登录任务 `CodexCapsuleWatcher`，不修改官方程序文件。
@@ -68,7 +74,7 @@ Codex Capsule 仅将 agy-capsule 的**对话框内嵌胶囊**移植到 Windows �
 [Windows 安装指南](docs/windows-install.md) · [应答文件](install.response.json)
 
 ~~~text
-请从 https://github.com/mahorinpa/codex-capsule 的 v0.3.7 Release  安装 Codex Capsule。按 docs/windows-install.md 操作，使用 install.response.json，先运行只读检查。不要退出 Codex 或修改快捷方式。请报告版本、后台运行状态，以及是否已在输入框验证内嵌。安装后请说明速度档位默认自动跟随，仅在识别有误时才需要手动纠正。
+请从 https://github.com/mahorinpa/codex-capsule 的 v0.3.8 Release  安装 Codex Capsule。按 docs/windows-install.md 操作，使用 install.response.json，先运行只读检查。不要退出 Codex 或修改快捷方式。请报告版本、后台运行状态，以及是否已在输入框验证内嵌。安装后请说明速度档位默认自动跟随，仅在识别有误时才需要手动纠正。
 ~~~
 
 ## 本地数据

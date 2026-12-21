@@ -1,4 +1,4 @@
-param(
+﻿param(
   [string]$InstallRoot = '', [switch]$PatchShortcuts,
   [string]$ResponseFile = '', [switch]$CheckOnly, [switch]$Json,
   [ValidateSet('auto','en','zh-CN','zh-TW')][string]$Language = 'auto'
@@ -33,6 +33,7 @@ try {
     'CodexCapsuleWatcher.ps1'
     'Install-CodexCapsule.ps1'
     'Install.cmd'
+    'Get-CapsuleStatus.ps1'
     'LICENSE'
     'README.md'
     'README.en.md'
@@ -98,6 +99,12 @@ try {
   foreach ($leaf in $required) {
     if (!(Test-Path -LiteralPath (Join-Path $source $leaf) -PathType Leaf)) { throw "$($msg.bad) - $leaf" }
   }
+  foreach ($leaf in $required) {
+    if ($leaf -notlike '*.ps1') { continue }
+    $tokens=$errors=$null
+    $null = [Management.Automation.Language.Parser]::ParseFile((Join-Path $source $leaf),[ref]$tokens,[ref]$errors)
+    if ($errors.Count) { throw "Invalid PowerShell script $leaf at line $($errors[0].Extent.StartLineNumber)" }
+  }
   $manifest = Get-Content (Join-Path $source 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json
   if ($manifest.name -ne 'codex-capsule') { throw 'Invalid package' }
   $result.version = $manifest.version
@@ -141,6 +148,7 @@ try {
         [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest)) | Out-Null
         Copy-Item -LiteralPath (Join-Path $source $leaf) -Destination $dest
       }
+      Set-Content -LiteralPath (Join-Path $stage 'first-run.lang') -Value $msg.lang -Encoding ASCII
       Add-Type -Path (Join-Path $stage 'codex\Background.cs') -OutputAssembly (Join-Path $stage 'CapsuleBackground.exe') -OutputType WindowsApplication
       Push-Location -LiteralPath $stage
       try {
@@ -232,5 +240,14 @@ try {
   if ($locked) { $mutex.ReleaseMutex() }
   if ($mutex) { $mutex.Dispose() }
 }
+$result.installed = [bool]($result.ok -and !$CheckOnly)
+$result.verified = [bool]($result.installed -and $result.embedding -eq 'verified')
+$result.nextAction = if (!$result.ok) { 'fix_error' } elseif ($CheckOnly) { 'install' } elseif ($result.verified) { 'none' } elseif ($result.paused) { 'check_pause' } else { 'open_chat_after_restart' }
+if ($result.installed) {
+  $result.statusFile = Join-Path $logDir 'status.json'
+  $result.message = $msg[$result.embedding]
+  if (!$Json) { Write-Host $result.statusFile }
+}
 if ($Json) { $result | ConvertTo-Json -Compress }
 if (!$result.ok) { exit 1 }
+
