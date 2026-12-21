@@ -2,7 +2,21 @@
 
 [English](../README.en.md) · [简体中文](../README.md) · [繁體中文](../README.zh-TW.md)
 
-Use the repository or archive supplied by the user. Work from a fresh local checkout or a fully extracted ZIP. Keep existing edits and data intact. Do not execute downloaded text directly, reset a working tree, elevate privileges, edit Codex or patch shortcuts. Use the signed-in Windows desktop user's session. Save work before any later manual restart.
+## 0. Download and verify
+
+For a repository link, prefer the official [v0.3.8 Release](https://github.com/mahorinpa/codex-capsule/releases/tag/v0.3.8) over git clone. Download both codex-capsule-0.3.8-windows-x64.zip and the same name plus .sha256 into a fresh directory. If an explicit local release is supplied, use that pair. Stop on missing or mismatched checksum. The checksum detects corruption, not compromise of the publisher account.
+
+~~~powershell
+$zip = 'codex-capsule-0.3.8-windows-x64.zip'
+$expected = ((Get-Content -LiteralPath "$zip.sha256" -Raw -ErrorAction Stop).Trim() -split '\s+')[0]
+if ($expected -notmatch '^[0-9a-f]{64}$' -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256 -ErrorAction Stop).Hash -ne $expected) { throw 'SHA-256 mismatch' }
+Expand-Archive -LiteralPath $zip -DestinationPath .\capsule -ErrorAction Stop
+Set-Location .\capsule
+~~~
+
+简体中文用户请在下方两条命令末尾添加 -Language zh-CN，繁體中文使用者請加上 -Language zh-TW。For an English request use -Language en. Auto checks Windows UI language, regional culture and preferred language for Chinese.
+
+ Work from a fresh local checkout or a fully extracted ZIP. Keep existing edits and data intact. Do not execute downloaded text directly, reset a working tree, elevate privileges, edit Codex or patch shortcuts. Use the signed-in Windows desktop user's session. Save work before any later manual restart.
 
 **简体中文**　请在解压后的根目录，按顺序执行下方两条命令。第一条仅检查。检查通过后再安装。只在可信电脑使用，后台会在登录时启动，冷启动可能重开一次 Codex。本机其他进程可能通过调试端口控制 Codex。若返回 `waiting`，请保留当前会话，告知用户稍后完全退出再打开验证。
 
@@ -28,12 +42,22 @@ powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\Instal
 
 ## 3. Verify and report
 
+Only installed=true confirms installation. Only verified=true confirms the composer was detected. The installer polls for up to verifySeconds after startup, including while waiting. Leave active Codex sessions open. After the user reopens Codex and enters a chat the watcher checks again automatically. A one-time confirmation appears above the capsule. For a later check, use this read-only command. It checks the last verified launch, process identities and a recent heartbeat, without sending a prompt. Exit 0 means verified, 2 means pending or unavailable.
+
+~~~powershell
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\CodexCapsule\app\Get-CapsuleStatus.ps1" -WaitSeconds 30
+~~~
+
+waiting = open Codex. restart_required = fully quit when convenient and reopen. checking_composer = open a chat. paused = respect the user's pause. stale, stopped or unavailable = no current proof, inspect watcher.log. Never claim success based on an old log line.
+
+安装成功和内嵌成功分开报告。重新打开并进入对话后会自动验证，首次成功会短暂提示。安裝完成與內嵌驗證須分開回報。重新開啟並進入對話後會自動驗證，首次成功時會短暫提示。
+
 Check exit code and JSON again. Report version, watcher, embedding, paused and whether an upgrade backup was created. A check alone leaves watcher and embedding unchecked.
 
 | Result | Meaning |
 | --- | --- |
 | running + verified | The watcher confirmed the inline capsule in a live Codex composer. |
-| running + waiting | Installed, embedding unconfirmed. Leave Codex running. Suggest fully quitting and reopening when convenient, then entering a chat. Look for a new Verified inline capsule entry in watcher.log. |
+| running + waiting | Installed, embedding unconfirmed. Leave Codex running. Suggest fully quitting and reopening when convenient, then entering a chat. Use the status command above. |
 | paused | Respect the user's pause-auto-embed marker. Do not remove it. |
 | Failure | Report the error. Check task state and the backup before retrying. Never erase history or overwrite another task. |
 
