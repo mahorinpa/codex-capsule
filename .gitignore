@@ -1,0 +1,9 @@
+node_modules/
+*.log
+*.zip
+*.exe
+*.tmp
+.env
+.env.*
+speed-baselines.json
+DevToolsActivePort

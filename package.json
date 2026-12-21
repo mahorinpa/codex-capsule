@@ -1,0 +1,14 @@
+{
+  "name": "codex-capsule",
+  "version": "0.3.7",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Codex composer capsule adapted from agy-capsule",
+  "scripts": {
+    "test": "node --test codex/astra.test.mjs codex/codex_reader.test.mjs codex/codex_footer.test.mjs codex/codex_injector.test.mjs",
+    "test:browser": "node codex/codex_browser.test.mjs",
+    "test:windows": "powershell.exe -NoProfile -File codex/ColdStart.test.ps1",
+    "check": "node --check codex/codex_reader.mjs && node --check codex/codex_limits.mjs && node --check codex/codex_server.mjs && node --check agy-capsule/agy_capsule/deck_injector.mjs && node --check agy-capsule/agy_capsule/ui.mjs"
+  }
+}

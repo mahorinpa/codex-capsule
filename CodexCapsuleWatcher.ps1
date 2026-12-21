@@ -1,0 +1,161 @@
+param([switch]$Once, [int]$IntervalSeconds = 2, [switch]$AutoEmbed)
+$ErrorActionPreference = 'Stop'
+$watchStarted = [DateTime]::UtcNow
+$root = $PSScriptRoot
+. (Join-Path $root 'codex\ColdStart.ps1')
+$desktop = ''
+$node = (Get-Command node.exe -ErrorAction Stop).Source
+$server = Join-Path $root 'codex\codex_server.mjs'
+$logDir = Join-Path $env:LOCALAPPDATA 'CodexCapsule'
+$watcherLog = Join-Path $logDir 'watcher.log'
+$relativePortPath = 'Codex\web\Codex\DevToolsActivePort'
+$portPaths = @(
+  (Join-Path $env:APPDATA $relativePortPath),
+  (Join-Path $env:LOCALAPPDATA ('Packages\OpenAI.Codex_2p2nqsd0c76g0\LocalCache\Roaming\' + $relativePortPath))
+)
+$mutexName = 'Local\CodexCapsuleWatcher'
+if ($env:CODEX_SWITCHER_CAPSULE_PROFILE) {
+  $profile = $env:CODEX_SWITCHER_CAPSULE_PROFILE
+  if (![IO.Path]::IsPathRooted($profile)) { throw 'Expected an absolute test profile path.' }
+  $desktop = Join-Path $profile 'desktop'
+  $portPaths = @(Join-Path $profile 'desktop\DevToolsActivePort')
+  $logDir = Join-Path $profile 'capsule'
+  $watcherLog = Join-Path $logDir 'watcher.log'
+  $hash = [System.Security.Cryptography.SHA256]::Create()
+  try {
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($profile.ToLowerInvariant())
+    $mutexName += '-' + [BitConverter]::ToString($hash.ComputeHash($bytes)).Replace('-', '')
+  } finally { $hash.Dispose() }
+}
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+$mutex = New-Object System.Threading.Mutex($false, $mutexName)
+$ownsMutex = $false
+$child = $null
+$lastState = ''
+$lastSignature = ''
+$lastPortFile = ''
+$lastPollStarted = [DateTime]::MinValue
+$lastRestart = [DateTime]::MinValue
+$pauseFile = Join-Path $logDir 'pause-auto-embed'
+$stopSignal = New-Object System.Threading.EventWaitHandle($false, [Threading.EventResetMode]::AutoReset, ($mutexName + '-Exit'))
+$tracked = $null
+$lastDiscovery = [DateTime]::MinValue
+$executable = ''
+$packageChecked = [DateTime]::MinValue
+$launchReported = $false
+
+function Write-WatcherLog([string]$Message) {
+  Add-Content -LiteralPath $watcherLog -Value "$(Get-Date -Format o) $Message" -Encoding UTF8
+}
+
+function Stop-CapsuleChild {
+  if ($script:child -and -not $script:child.HasExited) {
+    $script:child.Kill()
+    $null = $script:child.WaitForExit(1500)
+  }
+  if ($script:child) { $script:child.Dispose() }
+  $script:child = $null
+}
+
+function Find-CodexPortFile($codexProcesses) {
+  foreach ($candidate in $portPaths) {
+    if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
+    $firstLine = Get-Content -LiteralPath $candidate -TotalCount 1 -ErrorAction SilentlyContinue
+    $port = 0
+    if (-not [int]::TryParse($firstLine, [ref]$port) -or $port -lt 1 -or $port -gt 65535) { continue }
+    $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)
+    $local = @($listeners | Where-Object { $_.LocalAddress -eq '127.0.0.1' -and $codexProcesses.Id -contains $_.OwningProcess })
+    $nonLocal = @($listeners | Where-Object { $_.LocalAddress -notin @('127.0.0.1','::1') })
+    if ($local.Count -gt 0 -and $nonLocal.Count -eq 0) { return $candidate }
+  }
+}
+
+try {
+  try { $ownsMutex = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $ownsMutex = $true }
+  if (-not $ownsMutex) { return }
+  if (!$Once) { Add-Type -Path (Join-Path $root 'codex\Background.cs') }
+  if ($AutoEmbed -and !$Once) {
+    Add-Type -Path (Join-Path $root 'codex\ColdStart.cs')
+    Write-WatcherLog "Automatic embedding enabled watcher=$PID"
+  }
+  do {
+    if ($tracked -and $tracked.Process.HasExited) {
+      $tracked.Process.Dispose()
+      $tracked = $null
+      $launchReported = $false
+      $executable = ''
+      $lastDiscovery = [DateTime]::MinValue
+      Stop-CapsuleChild
+    }
+    if (!$tracked -and ([DateTime]::UtcNow - $lastDiscovery).TotalMilliseconds -ge 300) {
+      $lastDiscovery = [DateTime]::UtcNow
+      try {
+        if (!$executable -or !(Test-Path -LiteralPath $executable -PathType Leaf) -or
+            ([DateTime]::UtcNow - $packageChecked).TotalSeconds -ge 60) {
+          $install = Get-AppxPackage -Name OpenAI.Codex -ErrorAction Stop |
+            Where-Object PackageFamilyName -eq 'OpenAI.Codex_2p2nqsd0c76g0' | Select-Object -First 1
+          $executable = if ($install) { Join-Path $install.InstallLocation 'app\ChatGPT.exe' } else { '' }
+          $packageChecked = [DateTime]::UtcNow
+        }
+        $roots = @()
+        if ($executable -and (Get-Process -Name ChatGPT -ErrorAction SilentlyContinue)) {
+          $roots = @(Get-CapsuleRoots $executable $desktop)
+        }
+        if ($roots.Count) {
+          $tracked = $roots[0]
+          $age = Get-CapsuleAge $tracked
+          $decision = Get-CapsuleLaunchDecision $tracked.Kind $roots.Count $age ($tracked.Born -lt $watchStarted) ($AutoEmbed -and !$Once) (([DateTime]::UtcNow - $lastRestart).TotalSeconds -lt 10) (Test-Path -LiteralPath $pauseFile)
+          if (!$Once) { Write-WatcherLog ("Launch pid={0} kind={1} ageMs={2:N0} decision={3}" -f $tracked.Process.Id,$tracked.Kind,$age,$decision) }
+          if ($decision -eq 'Restart') {
+            $result = Restart-ColdCodex $tracked $executable $desktop $pauseFile
+            $lastRestart = [DateTime]::UtcNow
+            Write-WatcherLog "Cold launch pid=$($tracked.Process.Id) $result"
+          }
+        }
+      } catch {
+        if ($lastState -ne 'Detection error') { Write-WatcherLog "Detection error: $($_.Exception.Message)" }
+        $lastState = 'Detection error'
+      }
+    }
+    $portFile = if ($tracked -and $tracked.Kind -eq 'Debug' -and !$tracked.Process.HasExited) { Find-CodexPortFile @($tracked.Process) }
+    $state = if ($portFile) { 'Codex CDP available' } elseif ($tracked) { 'Waiting for a Codex launch with local CDP' } else { 'Waiting for Codex' }
+    if ($lastState -ne $state) { Write-WatcherLog $state; $lastState = $state }
+    if ($portFile -and -not $Once) {
+      $folders = @((Join-Path $root 'codex'), (Join-Path $root 'agy-capsule\agy_capsule'))
+      $files = Get-ChildItem -LiteralPath $folders -File -Filter '*.mjs' -ErrorAction Stop
+      $signature = (($files | Sort-Object FullName | ForEach-Object { "$($_.Name)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }) -join [Environment]::NewLine)
+      if ($portFile -ne $lastPortFile -or $signature -ne $lastSignature) { Stop-CapsuleChild }
+      $lastPortFile = $portFile
+      $lastSignature = $signature
+      if ((-not $child -or $child.HasExited) -and ([DateTime]::UtcNow - $lastPollStarted).TotalSeconds -ge 5) {
+        Stop-CapsuleChild
+        $env:CODEX_CDP_PORT_FILE = $portFile
+        $child = [CapsuleBackground]::Start($node, ('"' + $server + '"'), $root, (Join-Path $logDir 'server'))
+        $launchReported = $false
+        $lastPollStarted = [DateTime]::UtcNow
+        Write-WatcherLog "Started capsule sidecar pid=$($child.Id)"
+      }
+      if (!$launchReported -and $child -and !$child.HasExited) {
+        $tail = Get-Content -LiteralPath (Join-Path $logDir 'server.err.log') -Tail 10 -ErrorAction SilentlyContinue
+        if ($tail -match 'composer mounted, toolbar geometry verified') {
+          Write-WatcherLog "Verified inline capsule in Codex pid=$($tracked.Process.Id)"
+          $launchReported = $true
+          $lastRestart = [DateTime]::MinValue
+        }
+      }
+    } else { Stop-CapsuleChild }
+    if ($Once) { Write-Output $state; break }
+    $delay = if ($tracked -and !$tracked.Process.HasExited) { [Math]::Max(1,$IntervalSeconds)*1000 } else { 300 }
+    while ($delay -gt 0) {
+      $step = [Math]::Min(250,$delay)
+      if ($stopSignal.WaitOne($step)) { return }
+      if ($tracked -and $tracked.Process.HasExited) { break }
+      $delay -= $step
+    }
+  } while ($true)
+} finally {
+  Stop-CapsuleChild
+  if ($ownsMutex) { $mutex.ReleaseMutex() }
+  $stopSignal.Dispose()
+  $mutex.Dispose()
+}

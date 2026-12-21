@@ -1,0 +1,89 @@
+<div align="center">
+
+<img src="docs/assets/logo.svg" width="66" alt="">
+
+# Codex Capsule
+
+This project grew out of our love for [Lumidarin/agy-capsule](https://github.com/Lumidarin/agy-capsule). **Thank you, [Lumidarin](https://github.com/Lumidarin), for your contribution to the community.**
+
+**Context, cache, speed and quota in the Codex composer.**
+
+English · [简体中文](README.md) · [繁體中文](README.zh-TW.md)
+
+Windows 10/11 · Codex Desktop · Node.js 22.4+ · MIT
+
+[Install](#install) · [Install with an agent](#install-with-an-agent) · [Read the numbers](#read-the-numbers) · [Troubleshooting](#troubleshooting)
+
+<img src="docs/assets/hero-en.gif" width="900" alt="Hovering over context, relative speed and quota inside the Codex composer">
+
+*Recorded with the real capsule in a simulated Codex composer using a sample chat and usage data.*
+
+</div>
+
+Codex Capsule brings only the **inline chat capsule** from agy-capsule to Codex for Windows. The original project’s other features are not included.
+
+It adds a strip between the permission and model controls. Open Codex as usual. Hover over a number for details, click to pin, and press Esc or click elsewhere to dismiss.
+
+## Read the numbers
+
+<p align="center"><img src="docs/assets/en.png" width="610" alt="The inline strip and its context, quota and relative speed panels with sample data"></p>
+
+| Indicator | What it measures |
+| --- | --- |
+| Context | Latest input tokens divided by the effective window reported by the chat. Hover over the fraction to see the model default, maximum and effective percentage. The colored segments are estimates. |
+| Cache | Share of the latest input served from cache. Yellow at 25 minutes and red at 30 minutes are idle reminders. They cannot establish eviction. |
+| Speed | Output tokens including reasoning divided by turn duration, including tools. TTFT appears when the first-token delay is available. |
+| Relative speed | Turn average divided by the median of earlier eligible turns for this model and speed group. The default is all time in this chat. |
+| Clock and calendar | Remaining five-hour and weekly quota, when available. Hover for reset times. |
+
+### Relative speed (beta)
+
+Codex Capsule adds this experimental comparison for Codex. **Use it as a rough guide only. It cannot establish whether your account is being throttled.** Turn time includes tool execution and network waits. Task mix, sample size and mode labels can also skew the result.
+
+If the historical median for this model and speed group is 40 tok/s and this turn averages 32 tok/s, the capsule shows **80%**. That means this turn was 20% slower than the median. A reading above 100% is normal for a faster turn.
+
+Enable **Relative speed (beta)** in the main panel, then click the speed capsule. **Auto** follows the Codex picker for this chat. Standard and 1.5× samples are grouped separately by model. The first observed selection is kept for the turn. Changes during generation apply next turn. **Local group** means the picker was unavailable. The current selection cannot identify past turns.
+
+Choose **This chat** or **All chats**, then all time, 5 min, 30 min, 5 h or 24 h. Only completed turns with at least 64 output tokens and positive duration count. The current turn is excluded. All chats covers chats the capsule has read on this device. The capsule shows a waiting state until a comparison is possible.
+
+- **Use the tier button only to correct misidentification.** Click **Standard** or **1.5×** to override the group for this chat until you choose **Auto**. This affects statistics for the current and future turns only. It cannot change Codex speed.
+- **Move chat history to 1.5×** moves past samples from this chat out of the standard group. Undo restores their previous groups. The switch stays unchanged. Use only if all previous turns were Fast.
+- Green starts at 80%, amber at 50%, and red is below 50%.
+
+## Install
+
+1. Install the Microsoft Store edition of Codex and [Node.js](https://nodejs.org/) 22.4 or newer. The installer uses Windows PowerShell 5.1 and .NET Framework.
+2. Download the [Windows ZIP](https://github.com/mahorinpa/codex-capsule/releases/download/v0.3.7/codex-capsule-0.3.7-windows-x64.zip) from [**Releases**](https://github.com/mahorinpa/codex-capsule/releases/tag/v0.3.7), or choose **Code → Download ZIP** for the source. Extract the entire folder and run `Install.cmd`.
+3. Fully quit Codex, including the tray instance, then open it normally. On a fresh launch, Codex may close and reopen once. The capsule appears when the composer is visible.
+
+> [!IMPORTANT]
+> Use this on a trusted computer. The watcher reopens Codex with a local DevTools port on 127.0.0.1. Other local processes could use that port to control the app. The installer registers a per-user logon task named `CodexCapsuleWatcher`. It does not patch the official application.
+
+The strip follows the Codex page language, then the browser language if the page has none. English, Simplified Chinese and Traditional Chinese are supported. Other page languages use English. Installer status follows Windows. System diagnostics may use another language.
+
+Upgrades keep the prior app under `%LOCALAPPDATA%\CodexCapsule\previous-*` and respect paused automatic relaunch.
+
+### Install with an agent
+
+[Windows agent guide](docs/windows-install.md) · [Response file](install.response.json)
+
+~~~text
+Install Codex Capsule from https://github.com/mahorinpa/codex-capsule/releases/tag/v0.3.7. Follow docs/windows-install.md and use install.response.json. Run the read-only checks first. Do not quit Codex or modify shortcuts. Report the version, watcher status and whether embedding was verified. After installation, explain automatic speed tracking and when to correct a misidentified tier.
+~~~
+
+## Local data
+
+The reader scans usage events in `%CODEX_HOME%\sessions` (default `%USERPROFILE%\.codex\sessions`) and reads model capacities from `models_cache.json`. It uses quota data already available to the client. No extra model request is needed. The speed history includes thread IDs, model and mode, timestamps and measured rates. It can combine accounts using the same data directory.
+
+The default installation, logs and `speed-baselines.json` are under `%LOCALAPPDATA%\CodexCapsule`. A custom Codex home keeps the speed file under its own `CodexCapsule` folder. Do not publish session files, personal logs or the speed database with bug reports.
+
+## Troubleshooting
+
+- **No strip?** Fully exit and reopen Codex. A running instance, a deep link, multiple instances or a refused restart can prevent attachment. Check `watcher.log` for `Verified inline capsule`. Codex interface updates can break integration.
+- **Using Codex Switcher?** Enable **Reopen Codex desktop after close**. The watcher needs an actual relaunch. No Switcher patch is required.
+- **Update** by extracting a new build and running `Install.cmd` again. Installed JavaScript changes trigger a reload.
+- **Uninstall** with `Uninstall.cmd`, then fully quit Codex to close the port. The task is removed. Installed files, logs and speed history remain on disk.
+
+## Development and credits
+
+See [testing and release checks](docs/DEVELOPMENT.md). Adapted from [Lumidarin/agy-capsule at 0376dc9](https://github.com/Lumidarin/agy-capsule/tree/0376dc9848ea0780a8686e5d0e3d92de1cd8d925). Independent community project, unaffiliated with OpenAI or the upstream author. [MIT license](LICENSE) · [Third-party notices](agy-capsule/THIRD-PARTY-NOTICES.md)
