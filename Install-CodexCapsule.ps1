@@ -161,7 +161,18 @@ try {
       Stop-InstalledCapsuleWatcher
       $stopped = $true
       foreach ($old in (Get-Process -Name CapsuleBackground -ErrorAction SilentlyContinue)) {
-        if ($old.Path -eq $hostExe -and !$old.WaitForExit(5000)) { throw 'Previous Capsule host is still exiting.' }
+        if ($old.Path -ne $hostExe -or $old.WaitForExit(5000)) { continue }
+        # v0.3.9 can wait indefinitely for inherited log pipes after its watcher
+        # has exited. Only release this installation's idle legacy host.
+        $legacy = Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        $last = Get-Content -LiteralPath (Join-Path $logDir 'status.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($legacy.name -ne 'codex-capsule' -or $legacy.version -ne '0.3.9' -or
+            $last.state -ne 'stopped' -or $last.version -ne '0.3.9' -or !$last.watcherPid -or
+            (Get-Process -Id $last.watcherPid -ErrorAction SilentlyContinue)) {
+          throw 'Previous Capsule host is still exiting.'
+        }
+        if (!$old.HasExited) { $old.Kill() }
+        if (!$old.WaitForExit(3000)) { throw 'Previous Capsule host is still exiting.' }
       }
       if (Test-Path -LiteralPath $root) {
         [IO.Directory]::Move($root,$backup)
