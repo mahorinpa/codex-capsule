@@ -1,0 +1,45 @@
+name: Publish Codex Capsule v0.3.11
+on:
+  push:
+    branches: [release/v0.3.11]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8581ba446aea3f5e620147e3102c9a87e433f1d6
+          persist-credentials: false
+      - name: Package tracked files without directory entries
+        run: |
+          python3 - <<'PY'
+          import hashlib, pathlib, subprocess, zipfile
+          dest = pathlib.Path('codex-capsule-0.3.11-windows-x64.zip')
+          paths = subprocess.check_output(['git','ls-files']).decode().splitlines()
+          assert len(paths)==71
+          with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for name in paths:
+                  data = subprocess.check_output(['git','show','HEAD:'+name])
+                  z.writestr(name,data)
+          pathlib.Path(str(dest)+'.sha256').write_text(hashlib.sha256(dest.read_bytes()).hexdigest()+'  '+dest.name+'\n')
+          PY
+          sha256sum --check *.zip.sha256
+          unzip -t *.zip
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'EOF'
+          ### 更新内容
+          - 移植 agy-capsule 的版本检测与更新摘要，支持 GitHub API、Atom 和最新发布页。
+          - 后台检查失败后按 5、15、30 分钟重试。网络恢复后可提前重试，限流时遵守服务器指定时间。
+          - 浮窗显示上次检查时间与结果。下载失败可自动重试，校验失败会停止安装。
+          - 更新前已内嵌且 Codex 仍在运行时，若新版无法重新内嵌，安装器会尝试恢复旧版。
+
+          ### 升级方法
+          v0.3.10 用户可在胶囊出现新版提醒时点击「更新」，或在主浮窗中选择「检查更新」。若升级中断，可解压下方 Windows ZIP 并运行 `Install.cmd` 覆盖安装，无需卸载。
+          EOF
+          gh release create v0.3.11 *.zip *.zip.sha256 --target 8581ba446aea3f5e620147e3102c9a87e433f1d6 --latest --title 'Codex Capsule v0.3.11 · 自动检测、失败重试与回滚' --notes-file notes.md
