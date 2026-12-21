@@ -72,7 +72,7 @@ try {
       memoizedProps: { conversationId: firstThread },
     };
   }, { firstThread, secondThread });
-  let mounted = false;
+  let mounted = false, notices = 0;
   let observedId;
   let secondThreadHasUsage = false;
   let limit = 272000;
@@ -108,7 +108,7 @@ try {
     if (['fast','normal'].includes(cmd.action)) manual.fast=cmd.action==='fast';
     if (['declare','undo'].includes(cmd.action)) manual.canUndo=cmd.action==='declare';
     return true;
-  }, composerOrigin: () => origin, onMounted: value => { mounted ||= value; } });
+  }, get mountNotice() { return notices ? '' : 'Installed OK'; }, onNoticeShown() { notices++; }, composerOrigin: () => origin, onMounted: value => { mounted ||= value; } });
   injector = startInjector();
   const host = page.locator('[data-composer-leading-controls]').locator('#agy-capsule-host');
   const pill = host.locator('[data-el="grpCtx"] > .dk-pill');
@@ -261,7 +261,7 @@ try {
   await page.evaluate(()=>{document.documentElement.dataset.theme='light'});
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('#agy-capsule-host').shadowRoot.querySelector('.dk-ctx-pop')).backgroundColor==='rgb(255, 255, 255)');
   await injector.tick();
-  assert.ok(mounted);
+  assert.ok(mounted); assert.equal(notices, 1);
   await injector.stop();
   await host.waitFor({ state: 'detached' });
   limit = 205000;
@@ -358,3 +358,4 @@ async function preview(page, lang) {
     await demo.screenshot({path:join(process.env.CAPSULE_PREVIEW_DIR,lang+'.png'),clip:{x:0,y:0,width:610,height}});
   } finally { await demo.close(); }
 }
+

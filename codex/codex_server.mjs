@@ -5,6 +5,14 @@ import { readCodexSnapshot, codexPrefs, changeSpeedMode } from './codex_reader.m
 import { CODEX_ORIGIN, codexOrigin } from './codex_host.mjs';
 import { startDeckInjector } from '../agy-capsule/agy_capsule/deck_injector.mjs';
 
+import { readFileSync, unlinkSync } from 'node:fs';
+const flag = new URL('../first-run.lang', import.meta.url);
+let notice = '';
+try {
+  const lang = readFileSync(flag,'utf8').trim();
+  notice = lang === 'zh-CN' ? 'Codex Capsule 已内嵌到输入框' :
+    lang === 'zh-TW' ? 'Codex Capsule 已嵌入輸入框' : 'Codex Capsule is ready in the composer';
+} catch {}
 const appData = process.env.APPDATA || join(homedir(), 'AppData', 'Roaming');
 const portFile = process.env.CODEX_CDP_PORT_FILE || join(appData, 'Codex', 'web', 'Codex', 'DevToolsActivePort');
 const basePrefs = codexPrefs();
@@ -27,6 +35,11 @@ let lastRendererState;
 let verified = false;
 const injector = startDeckInjector(inspectCodex, {
   portFile,
+  get mountNotice() { return notice; },
+  onNoticeShown() {
+    notice = '';
+    try { unlinkSync(flag); } catch {}
+  },
   onSpeedMode: changeSpeedMode,
   composerOrigin: () => CODEX_ORIGIN,
   targetOrigin: codexOrigin,
@@ -37,7 +50,7 @@ const injector = startDeckInjector(inspectCodex, {
     console.error('[codex-capsule] renderer ' + state);
   },
   onMounted: mounted => {
-    if (mounted && !verified) console.error('[codex-capsule] composer mounted, toolbar geometry verified');
+    if (mounted && !verified) console.error('[codex-capsule] composer mounted, toolbar geometry verified run=' + (process.env.CAPSULE_RUN_ID || 'manual'));
     if (mounted) lastStatus = 'mounted';
     verified = mounted;
   },

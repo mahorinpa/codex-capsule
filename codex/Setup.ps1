@@ -1,6 +1,13 @@
 ﻿function Get-CapsuleMessages([string]$Language) {
   if ($Language -eq 'auto') {
     $culture = (Get-UICulture).Name
+    if ($culture -notmatch '^zh' -and (Get-Culture).Name -match '^zh') { $culture = (Get-Culture).Name }
+    if ($culture -notmatch '^zh' -and (Get-Command Get-WinUserLanguageList -ErrorAction SilentlyContinue)) {
+      try {
+        $preferred = (Get-WinUserLanguageList -ErrorAction Stop | Select-Object -First 1).LanguageTag
+        if ($preferred -match '^zh') { $culture = $preferred }
+      } catch {}
+    }
     $Language = if ($culture -match '^zh-(Hant|HK|TW|MO)') { 'zh-TW' } elseif ($culture -match '^zh') { 'zh-CN' } else { 'en' }
   }
   if ($Language -eq 'zh-CN') {
@@ -54,7 +61,7 @@ function Wait-CapsuleReady($Started, $LogDir, $Seconds) {
           (Get-Process -Id $Matches[1] -ErrorAction SilentlyContinue) -and (Get-Process -Id $watcherId -ErrorAction SilentlyContinue)) { return 'verified' }
     }
     if ($watcherId -and !(Get-Process -Id $watcherId -ErrorAction SilentlyContinue)) { break }
-    if ($watcherId -and $lines -and @($lines)[-1] -match 'Waiting for (Codex|a Codex launch with local CDP)$') { return 'waiting' }
+    # Keep polling throughout verifySeconds even if the desktop is still launching.
   } while ([DateTime]::UtcNow -lt $deadline)
   if (!$watcherId -or !(Get-Process -Id $watcherId -ErrorAction SilentlyContinue)) { throw "Watcher failed. See $LogDir\startup.err.log" }
   return 'waiting'
