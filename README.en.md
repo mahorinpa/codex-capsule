@@ -79,6 +79,8 @@ Install Codex Capsule from https://github.com/mahorinpa/codex-capsule/releases/t
 
 ### Capsule updates
 
+**For v0.3.9 users** An update from the original Windows ZIP can stop when the old background process exits. To apply the fix once, extract the [main branch archive](https://github.com/mahorinpa/codex-capsule/archive/refs/heads/main.zip) and run `Install.cmd` over your existing installation. No uninstall is needed.
+
 Select **Check updates** in the main popover. By default the capsule checks GitHub for stable releases every six hours. Hover over the update pill to review the version. Only **Update** downloads the Windows ZIP, verifies SHA256 and reloads the capsule without restarting Codex. Turn off **Update alerts** to disable background checks. Manual checks remain available. The checksum and ZIP come from the same repository and detect download corruption.
 
 ## Local data

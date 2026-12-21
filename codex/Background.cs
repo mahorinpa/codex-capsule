@@ -35,7 +35,9 @@ public static class CapsuleBackground {
             string shell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
             string script = Path.Combine(root, "CodexCapsuleWatcher.ps1");
             using (var watcher = Start(shell, "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + script + "\" -AutoEmbed", root, log)) {
-                watcher.WaitForExit();
+                // The update worker can inherit output handles. An infinite wait also
+                // waits for EOF, blocking the installer that needs this host to exit.
+                while (!watcher.WaitForExit(1000)) { }
                 return watcher.ExitCode;
             }
         } catch (Exception e) {

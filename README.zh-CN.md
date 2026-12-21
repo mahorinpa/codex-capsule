@@ -79,6 +79,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Codex
 
 ### 胶囊更新
 
+**v0.3.9 用户请注意**　初版安装包中的更新程序可能在旧后台退出时中断。请下载 [main 分支源码](https://github.com/mahorinpa/codex-capsule/archive/refs/heads/main.zip)，解压后运行 `Install.cmd` 覆盖安装一次，即可取得修复。无需先卸载。
+
 在主胶囊浮窗底部点击「检查更新」。默认每 6 小时向 GitHub 检查一次正式版本，有新版时会显示独立更新胶囊。悬停查看版本，点击「更新」才会下载 Windows ZIP、校验 SHA256 并重新加载胶囊。无需重启 Codex。关闭「更新提醒」可停止后台检查，仍可手动检查。校验文件与 ZIP 来自同一仓库，可检测下载损坏。
 
 ## 本地数据

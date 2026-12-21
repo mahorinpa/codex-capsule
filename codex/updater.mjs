@@ -65,8 +65,18 @@ export async function launch(target,zip) {
   try {
     await writeFile(join(tmp,'package.zip'),zip,{flag:'wx'});
     const shell=join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe');
-    const worker=spawn(shell,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',
-      join(root,'codex/Update.ps1'),'-TargetVersion',target],{cwd:tmp,windowsHide:true,stdio:'ignore'});
+    // The watcher stops this Node process during installation. Keep the
+    // installer outside its Windows job. Windows PowerShell itself may exit
+    // without running a script when spawned directly with DETACHED_PROCESS.
+    const relay = `
+      const child = require('node:child_process').spawn(process.argv[1], process.argv.slice(2), {
+        windowsHide: true, stdio: 'ignore'
+      });
+      child.once('error', () => process.exit(1));
+      child.once('exit', code => process.exit(code ?? 1));
+    `;
+    const worker=spawn(process.execPath,['--input-type=commonjs','-e',relay,shell,'-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',
+      join(root,'codex/Update.ps1'),'-TargetVersion',target],{cwd:tmp,detached:true,windowsHide:true,stdio:'ignore'});
     await new Promise((ok,bad)=>{
       worker.once('error',bad);
       worker.once('exit',code=>code===0?ok():bad(Object.assign(new Error('install'),{reason:code===3?'archive':'install'})));
