@@ -4137,6 +4137,30 @@ export function startDeckInjector(inspect, options = {}) {
                 .map(el => el.getBoundingClientRect()).filter(r => r.width && r.height && r.top < b.bottom && r.bottom > b.top)
                 .every(r => r.left >= b.right - 1 && r.right <= row.right + 1);
             })()`) === true;
+            if (mounted && options.mountNotice) {
+              const shown = await run(`(() => {
+                const host = document.getElementById('agy-capsule-host');
+                if (!host?.shadowRoot || document.visibilityState !== 'visible') return false;
+                const note = document.createElement('span');
+                note.setAttribute('role','status');
+                note.textContent = ${JSON.stringify(options.mountNotice)};
+                note.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;padding:7px 11px;border-radius:10px;background:#131317;color:#ededee;font:13px system-ui;box-shadow:0 3px 12px #0003;max-width:85vw';
+                document.body.append(note);
+                const place = () => {
+                  const anchor = document.getElementById('agy-capsule-host')?.shadowRoot?.getElementById('deck-metrics-strip');
+                  if (!anchor || !note.isConnected) return;
+                  const box = anchor.getBoundingClientRect();
+                  note.style.left = Math.max(8, Math.min(innerWidth - note.offsetWidth - 8, box.left)) + 'px';
+                  note.style.top = Math.max(8, box.top - note.offsetHeight - 10) + 'px';
+                };
+                place();
+                if (!note.offsetWidth || !note.offsetHeight) { note.remove(); return false; }
+                const timer = setInterval(place, 250);
+                setTimeout(() => { clearInterval(timer); note.remove(); }, 6000);
+                return true;
+              })()`);
+              if (shown === true) options.onNoticeShown?.();
+            }
           }
           if (state.quotaSnapshot && (state.hasFooter || (options.vscodeSidebar && state.conversationId))) windowQuota = state.quotaSnapshot;
           if (state.effortSync?.patch && typeof state.effortSync.patch === 'object') {
@@ -4365,3 +4389,4 @@ export function startDeckInjector(inspect, options = {}) {
 
 
 export { findMainFooters, findCodexModelButton };
+
