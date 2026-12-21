@@ -1,3 +1,6 @@
+import {createVersionChecker, CURRENT_VERSION as CURRENT, RELEASES_URL as releases} from './version_check.mjs';
+import {downloadArchive} from './update_archive.mjs';
+import {setTimeout as delay} from 'node:timers/promises';
 import {createHash} from 'node:crypto';
 import {readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, unlinkSync} from 'node:fs';
 import {mkdtemp, writeFile, rm} from 'node:fs/promises';
@@ -6,7 +9,7 @@ import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawn} from 'node:child_process';
 
-const releases = 'https://github.com/mahorinpa/codex-capsule/releases';
+
 const root = fileURLToPath(new URL('../', import.meta.url));
 const version = /^([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6})$/;
 function fail(reason) { throw Object.assign(new Error(reason),{reason}); }
@@ -25,32 +28,31 @@ export async function latest(request=fetch) {
   return tag;
 }
 
-async function asset(url,limit,request) {
-  const signal=AbortSignal.timeout(90000);
-  for(let n=0;n<4;n++) {
-    const res=await request(url,{redirect:'manual',signal});
-    if ([301,302,303,307,308].includes(res.status)) {
-      await res.body?.cancel();
-      const dest=new URL(res.headers.get('location'),url);
-      if (dest.protocol!=='https:' || dest.port || dest.username || dest.password ||
-          !['release-assets.githubusercontent.com','objects.githubusercontent.com'].includes(dest.hostname)) fail('redirect');
-      url=dest.href;
-      continue;
+async function asset(url,maxBytes,fetchImpl) {
+  return downloadArchive(url,{maxBytes,fetchImpl,timeoutMs:90000});
+}
+
+export function releaseCheck(currentVersion,request=fetch,now=Date.now) {
+  const query=createVersionChecker({currentVersion,fetchImpl:request,now});
+  return async () => {
+    const result=await query();
+    if (result.status!=='error') return result;
+    if (!['rateLimit','invalidRelease'].includes(result.reason)) {
+      try { return {latestVersion:await latest(request)}; } catch {}
     }
-    if (!res.ok || !res.body) fail('download');
-    let bytes=0;
-    const chunks=[];
-    for await (const chunk of res.body) {
-      if ((bytes+=chunk.length)>limit) fail('size');
-      chunks.push(chunk);
-    }
-    return Buffer.concat(chunks);
-  }
-  fail('redirect');
+    throw Object.assign(new Error(result.reason),result);
+  };
 }
 
 export async function download(target,request=fetch) {
-  if (!version.test(target) || await latest(request)!==target) fail('releaseChanged');
+  if (!version.test(target)) fail('invalidRelease');
+  let confirmed;
+  try { confirmed=await latest(request); }
+  catch(e) {
+    if (e.reason) throw e;
+    confirmed=(await releaseCheck(CURRENT,request)()).latestVersion;
+  }
+  if (confirmed!==target) fail('releaseChanged');
   const name='codex-capsule-'+target+'-windows-x64.zip';
   const url=releases+'/download/v'+target+'/'+name;
   const [digest,filename,...rest]=(await asset(url+'.sha256',1024,request)).toString().trim().split(/\s+/);
@@ -85,67 +87,129 @@ export async function launch(target,zip) {
 }
 
 export function updater({dir=resolve(root,'..'),current=JSON.parse(readFileSync(join(root,'package.json'))).version,
-  check=latest,fetchZip=download,apply=launch,installed=process.platform==='win32' && !process.env.CODEX_SWITCHER_CAPSULE_PROFILE &&
+  now=Date.now,check=releaseCheck(current,fetch,now),fetchZip=download,apply=launch,sleep=delay,installed=process.platform==='win32' && !process.env.CODEX_SWITCHER_CAPSULE_PROFILE &&
     resolve(root).toLowerCase()===resolve(process.env.LOCALAPPDATA||'.','CodexCapsule/app').toLowerCase() && existsSync(join(root,'CapsuleBackground.exe'))}={}) {
   const file=join(dir,'update-settings.json');
   const receipt=join(dir,'update-result.json');
   let cfg={};
-  try {const obj=JSON.parse(readFileSync(file,'utf8'));if(obj && typeof obj==='object')cfg=obj;}catch{}
+  try {const obj=JSON.parse(readFileSync(file,'utf8').replace(/^\uFEFF/,''));if(obj && typeof obj==='object' && !Array.isArray(obj))cfg=obj;}catch{}
   const state={currentVersion:current,notifyUpdates:cfg.enabled!==false,diagnosticSystem:'win32',releasesUrl:releases};
   function save() {
     try {mkdirSync(dir,{recursive:true});writeFileSync(file+'.tmp',JSON.stringify(cfg));renameSync(file+'.tmp',file);} catch {console.error('[capsule] update settings unavailable');}
   }
-  function offer(target) {
-    state.update={currentVersion:current,latestVersion:target,releaseUrl:releases+'/tag/v'+target};
+  function offer(target,releaseSummary) {
+    state.update={currentVersion:current,latestVersion:target,releaseSummary,releaseUrl:releases+'/tag/v'+target};
   }
   try {
     const result=JSON.parse(readFileSync(receipt,'utf8').replace(/^\uFEFF/,''));
     if (result.status==='failed' && newer(result.target,current)) {offer(result.target);state.install={status:'error',reason:'install'};}
     unlinkSync(receipt);
   } catch {}
-  let busy=false,epoch=0,until=0;
+  const sixHours=21600000;
+  let busy=false, flight=null, epoch=0, until=0;
+  let next=Number(cfg.next)||Number(cfg.last||0)+sixHours;
+  if (!cfg.last && !cfg.next || !Number.isFinite(next)) next=0;
+  if (cfg.checkedVersion && cfg.checkedVersion!==current || newer(current,cfg.latest)) next=0;
+  function syncCheck() {
+    state.lastCheck=cfg.checkedAt || cfg.last || null;
+    state.lastSource=cfg.source;
+    state.lastError=cfg.failure;
+    state.lastVersion=cfg.latest;
+    state.nextCheck=state.notifyUpdates ? next : null;
+  }
+  function cachedOffer() {
+    if(state.notifyUpdates && !state.update && newer(cfg.latest,current) && cfg.latest!==cfg.dismissed)
+      offer(cfg.latest,cfg.summary);
+  }
+  async function checkNow(id,source) {
+    state.checking=true;
+    state.manual=source==='check';
+    state.checkResult=null;
+    try {
+      const answer=await check();
+      const target=typeof answer==='string'?answer:answer.latestVersion;
+      if(!version.test(target))fail('invalidRelease');
+      if(id!==epoch)return;
+      next=now()+sixHours;
+      Object.assign(cfg,{last:now(),latest:target,summary:answer.releaseSummary,failures:0,failure:null,limitedUntil:0});
+      state.update=state.install=null;
+      if(newer(target,current)) {
+        if(state.manual || target!==cfg.dismissed)offer(target,cfg.summary);
+      } else if(state.manual)state.checkResult={status:'current'};
+    } catch(e) {
+      if(id!==epoch)return;
+      const reason=e.reason || (e.name==='TimeoutError'?'timeout':'network');
+      cfg.failures=Math.min(3,(Number(cfg.failures)||0)+1);
+      cfg.failure=reason;
+      next=now()+[5,15,30][cfg.failures-1]*60000;
+      if(reason==='rateLimit') {
+        if(Number.isFinite(e.retryAt) && e.retryAt>now())next=e.retryAt;
+        cfg.limitedUntil=next;
+      }
+      if(state.manual)state.checkResult={status:'error',reason};
+    } finally {
+      if(id===epoch) {
+        Object.assign(cfg,{next,checkedAt:now(),checkedVersion:current,source});
+        until=now()+8000;syncCheck();save();
+      }
+      state.checking=false;
+    }
+  }
+  async function install(target) {
+    busy=true;state.install={status:'updating'};
+    try {
+      if(!installed)fail('notInstalled');
+      let zip;
+      for(let attempt=0;attempt<3;attempt++){
+        try { zip=await fetchZip(target);break; }
+        catch(e) {
+          const reason=e.reason || (e.name==='TimeoutError'?'timeout':'network');
+          if(attempt===2 || !['download','timeout','network','http'].includes(reason))throw e;
+          await sleep([1500,5000][attempt]);
+        }
+      }
+      await apply(target,zip);
+      state.install={status:'updated'};
+    } catch(e) {
+      state.install={status:'error',reason:e.reason || (e.name==='TimeoutError'?'timeout':'download')};
+    } finally {busy=false;}
+  }
   async function action(a) {
-    if(!a || busy) return;
+    if(!a || busy)return;
     if(a.type==='dismiss') {
       if(state.update)cfg.dismissed=state.update.latestVersion;
-      epoch++; state.update=state.checkResult=state.install=null;state.checking=false;save();return;
+      epoch++;state.update=state.checkResult=state.install=null;save();return;
     }
     if(a.type==='toggleNotify' && typeof a.enabled==='boolean') {
-      cfg.enabled=state.notifyUpdates=a.enabled; save();return;
+      cfg.enabled=state.notifyUpdates=a.enabled;
+      if(!a.enabled && !state.manual) {epoch++;state.update=null;}
+      if(a.enabled)cachedOffer();
+      syncCheck();save();
+      if(a.enabled)return action({type:'auto'});
+      return;
     }
     if(a.type==='install') {
       if(!state.update || a.version!==state.update.latestVersion || !newer(a.version,current) || state.checking)return;
-      busy=true;state.install={status:'updating'};
-      try {
-        if(!installed)fail('notInstalled');
-        const zip=await fetchZip(a.version);
-        await apply(a.version,zip);
-        state.install={status:'updated'};
-      } catch(e) {
-        state.install={status:'error',reason:e.reason || (e.name==='TimeoutError'?'timeout':'download')};
-      } finally {busy=false;}
+      return install(a.version);
+    }
+    if(!['auto','check','online'].includes(a.type))return;
+    const manual=a.type==='check';
+    if(flight) {
+      if(manual)state.manual=true;
+      return flight;
+    }
+    const recovered=a.type==='online' && ['network','timeout','http'].includes(cfg.failure) && now()-cfg.checkedAt>=5000;
+    if(!manual && (!state.notifyUpdates || state.install?.status==='updated' || (!recovered && now()<next)))return;
+    if(now()<cfg.limitedUntil) {
+      if(manual){state.manual=true;state.checkResult={status:'error',reason:'rateLimit'};}
       return;
     }
-    if(!['auto','check'].includes(a.type)||state.checking)return;
-    const manual=a.type==='check';
-    if(!manual && (!state.notifyUpdates || state.install || Date.now()-Number(cfg.last||0)<21600000))return;
-    const id=++epoch;
-    state.checking=true;state.manual=manual;
-    if(manual)state.checkResult=state.update=state.install=null;
-    try {
-      const target=await check();
-      if(id!==epoch)return;
-      cfg.last=Date.now();cfg.latest=target;save();state.update=null;
-      if(newer(target,current)) {
-        if(manual || target!==cfg.dismissed)offer(target);
-      } else if(manual)state.checkResult={status:'current'};
-    } catch(e) {
-      if(id===epoch && manual)state.checkResult={status:'error',reason:e.reason || (e.name==='TimeoutError'?'timeout':'network')};
-    } finally {if(id===epoch){state.checking=false;until=Date.now()+8000;}}
+    flight=checkNow(++epoch,a.type).finally(()=>{flight=null;});
+    return flight;
   }
-  if(state.notifyUpdates && !state.update && newer(cfg.latest||'',current) && cfg.latest!==cfg.dismissed)offer(cfg.latest);
+  syncCheck();cachedOffer();
   function read() {
-    if(state.checkResult?.status==='current' && Date.now()>until)state.checkResult=null;
+    if(state.checkResult?.status==='current' && now()>until)state.checkResult=null;
     return {state,sig:JSON.stringify(state)};
   }
   return {read,action};

@@ -47,3 +47,69 @@ test('manual check, opt-out, dismissal, duplicate clicks and failures',async t=>
   assert.equal(checks,2);
   assert.equal(v.read().state.update.latestVersion,tag);
 });
+
+import {releaseCheck} from './updater.mjs';
+function clockFixture(t,options={}) {
+  const dir=mkdtempSync(join(tmpdir(),'capsule-clock-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  let time=1800000000000;
+  const opts={dir,now:()=>time,current:'0.3.10',installed:true,...options};
+  const make=()=>updater(opts);
+  return {make,advance:ms=>time+=ms,opts};
+}
+test('background failures persist 5/15/30 minute deadlines and resume six-hour checks',async t=>{
+  let count=0;
+  const {make,advance}=clockFixture(t,{check:async()=>{if(++count<=3)throw Error('offline');return tag;}});
+  let u=make();
+  for(const minutes of [5,15,30]){
+    await u.action({type:'auto'});
+    const {lastCheck,nextCheck,lastError}=u.read().state;
+    assert.equal(lastError,'network');assert.equal(nextCheck-lastCheck,minutes*60000);
+    advance(minutes*60000-1);
+    u=make();await u.action({type:'auto'});assert.equal(u.read().state.lastCheck,lastCheck);
+    advance(1);
+  }
+  await u.action({type:'auto'});assert.equal(u.read().state.update.latestVersion,tag);
+  advance(21600000-1);await u.action({type:'auto'});assert.equal(count,4);
+  advance(1);await u.action({type:'auto'});assert.equal(count,5);
+});
+test('network recovery retries once and concurrent clicks join the same request',async t=>{
+  let calls=0;
+  const {make,advance}=clockFixture(t,{check:async()=>{if(++calls===1)throw Error();return tag;}});
+  const u=make();await u.action({type:'auto'});advance(6000);
+  await Promise.all(['online','check','online'].map(type=>u.action({type})));
+  assert.equal(calls,2);assert.equal(u.read().state.update.latestVersion,tag);
+  await u.action({type:'toggleNotify',enabled:false});
+  advance(21600000);await u.action({type:'auto'});assert.equal(calls,2);
+});
+test('API, Atom fallback, latest redirect and draft exclusion',async()=>{
+  const api=await releaseCheck('0.3.10',async()=>Response.json({tag_name:'v0.3.11'}))();
+  assert.equal(api.latestVersion,'0.3.11');
+  const query=releaseCheck('0.3.10',async url=>url.endsWith('.atom') ?
+    new Response('<feed><entry><link href="https://github.com/mahorinpa/codex-capsule/releases/tag/v0.3.11"/></entry></feed>'):new Response('',{status:503}));
+  assert.equal((await query()).latestVersion,'0.3.11');
+  const fallback=releaseCheck('0.3.10',async url=>url.startsWith('https://github.com/')&&url.endsWith('/latest')?redirect():new Response('',{status:503}));
+  assert.equal((await fallback()).latestVersion,tag);
+  await assert.rejects(releaseCheck('0.3.10',async()=>Response.json({tag_name:'v1.0.0',draft:true}))(),/invalidRelease/);
+});
+test('Retry-After survives restart and manual or online triggers',async t=>{
+  const {make,advance,opts}=clockFixture(t);
+  let calls=0;
+  opts.check=releaseCheck(opts.current,async url=>{
+    if(url.endsWith('.atom'))throw Error();
+    calls++;return new Response('',{status:429,headers:{'Retry-After':'90'}});
+  },opts.now);
+  let u=make();await u.action({type:'auto'});assert.equal(u.read().state.lastError,'rateLimit');
+  advance(89999);u=make();await u.action({type:'online'});await u.action({type:'check'});assert.equal(calls,1);
+  advance(1);await u.action({type:'auto'});assert.equal(calls,2);
+});
+test('retry transient asset failures only, never retry corrupt archives or apply twice',async t=>{
+  let calls=0,applies=0;const waits=[];
+  const {make,opts}=clockFixture(t,{check:async()=>tag,sleep:async ms=>waits.push(ms),
+    fetchZip:async()=>{if(++calls<3)throw new TypeError('network');return Buffer.alloc(1);},
+    apply:async()=>{applies++;}});
+  const run=async()=>{const u=make();await u.action({type:'check'});await u.action({type:'install',version:tag});return u.read().state.install;};
+  assert.equal((await run()).status,'updated');assert.deepEqual(waits,[1500,5000]);assert.equal(applies,1);
+  opts.fetchZip=async()=>{calls++;throw Object.assign(Error(),{reason:'archive'});};
+  assert.equal((await run()).reason,'archive');assert.equal(calls,4);assert.equal(applies,1);
+});

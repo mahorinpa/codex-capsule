@@ -53,7 +53,7 @@ Codex Capsule 僅將 agy-capsule 的**對話框內嵌膠囊**移植到 Windows �
 ## 安裝
 
 1. 準備 Microsoft Store 版 Codex 和 [Node.js](https://nodejs.org/) 22.4 或更新版本。安裝程式使用 Windows PowerShell 5.1 和 .NET Framework。
-2. 在 [**Releases**](https://github.com/mahorinpa/codex-capsule/releases/tag/v0.3.10) 下載 [Windows 安裝檔](https://github.com/mahorinpa/codex-capsule/releases/download/v0.3.10/codex-capsule-0.3.10-windows-x64.zip)，或選擇 **Code → Download ZIP** 下載原始碼。完整解壓縮後連按兩下 `Install.cmd`。
+2. 在 [**Releases**](https://github.com/mahorinpa/codex-capsule/releases/tag/v0.3.11) 下載 [Windows 安裝檔](https://github.com/mahorinpa/codex-capsule/releases/download/v0.3.11/codex-capsule-0.3.11-windows-x64.zip)，或選擇 **Code → Download ZIP** 下載原始碼。完整解壓縮後連按兩下 `Install.cmd`。
 3. 完全結束 Codex，包括系統匣中的執行個體，再正常開啟。冷啟動時可能自動關閉並重新開啟一次。進入有輸入框的頁面即可看到膠囊。
 
 執行前請核對 ZIP 的 SHA-256 與同版 .sha256 檔。重開 Codex 並進入對話後，首次驗證成功時，膠囊上方會短暫顯示確認提示。可用以下命令再次查詢。
@@ -74,12 +74,14 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Codex
 [Windows 安裝指南](docs/windows-install.md) · [回應檔](install.response.json)
 
 ~~~text
-請從 https://github.com/mahorinpa/codex-capsule 的 v0.3.10 Release  安裝 Codex Capsule。依照 docs/windows-install.md 使用 install.response.json，先執行唯讀檢查。請勿結束 Codex 或修改捷徑。請回報版本、背景程式狀態，以及是否已在輸入框驗證嵌入。安裝後請說明速度模式預設自動跟隨，僅在辨識有誤時才需手動修正。
+請從 https://github.com/mahorinpa/codex-capsule 的 v0.3.11 Release  安裝 Codex Capsule。依照 docs/windows-install.md 使用 install.response.json，先執行唯讀檢查。請勿結束 Codex 或修改捷徑。請回報版本、背景程式狀態，以及是否已在輸入框驗證嵌入。安裝後請說明速度模式預設自動跟隨，僅在辨識有誤時才需手動修正。
 ~~~
 
 ### 膠囊更新
 
-**從 v0.3.9 升級**　在主膠囊中檢查更新，點選「更新」後等待版本號變為 v0.3.10。若更新中斷，解壓縮 [v0.3.10 安裝包](https://github.com/mahorinpa/codex-capsule/releases/download/v0.3.10/codex-capsule-0.3.10-windows-x64.zip) 並執行 `Install.cmd` 覆蓋安裝，無需解除安裝。
+**從 v0.3.9 / v0.3.10 升級**　在主膠囊中檢查更新，點選「更新」後等待版本號變為 v0.3.11。若更新中斷，解壓縮 [v0.3.11 安裝包](https://github.com/mahorinpa/codex-capsule/releases/download/v0.3.11/codex-capsule-0.3.11-windows-x64.zip) 並執行 `Install.cmd` 覆蓋安裝，無需解除安裝。
+
+檢查失敗後依序於 5、15、30 分鐘後重試，之後每 30 分鐘重試。網路恢復時會提早再試，GitHub 限流時遵守指定等待時間。更新前已嵌入且 Codex 仍在執行時，若新版未通過嵌入驗證，安裝程式會嘗試還原舊版。
 
 在主膠囊浮窗底部點「檢查更新」。預設每 6 小時向 GitHub 檢查一次正式版本。有新版時，將滑鼠移至更新膠囊即可查看版本。按下「更新」後才會下載 Windows ZIP、核對 SHA256 並重新載入膠囊，無需重啟 Codex。關閉「更新提醒」可停止背景檢查，仍可手動檢查。校驗檔與 ZIP 來自同一倉庫，可偵測下載損壞。
 

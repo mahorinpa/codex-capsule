@@ -4,10 +4,10 @@
 
 ## 0. Download and verify
 
-For a repository link, prefer the official [v0.3.10 Release](https://github.com/mahorinpa/codex-capsule/releases/tag/v0.3.10) over git clone. Download both codex-capsule-0.3.10-windows-x64.zip and the same name plus .sha256 into a fresh directory. If an explicit local release is supplied, use that pair. Stop on missing or mismatched checksum. The checksum detects corruption, not compromise of the publisher account.
+For a repository link, prefer the official [v0.3.11 Release](https://github.com/mahorinpa/codex-capsule/releases/tag/v0.3.11) over git clone. Download both codex-capsule-0.3.11-windows-x64.zip and the same name plus .sha256 into a fresh directory. If an explicit local release is supplied, use that pair. Stop on missing or mismatched checksum. The checksum detects corruption, not compromise of the publisher account.
 
 ~~~powershell
-$zip = 'codex-capsule-0.3.10-windows-x64.zip'
+$zip = 'codex-capsule-0.3.11-windows-x64.zip'
 $expected = ((Get-Content -LiteralPath "$zip.sha256" -Raw -ErrorAction Stop).Trim() -split '\s+')[0]
 if ($expected -notmatch '^[0-9a-f]{64}$' -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256 -ErrorAction Stop).Hash -ne $expected) { throw 'SHA-256 mismatch' }
 Expand-Archive -LiteralPath $zip -DestinationPath .\capsule -ErrorAction Stop
@@ -82,3 +82,5 @@ Files and logs live under `%LOCALAPPDATA%\CodexCapsule`. The installer stages th
 ~~~powershell
 powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\Uninstall-CodexCapsule.ps1 -Json
 ~~~
+
+For v0.3.11, check the last check time and result in the main popover. A failed hot update can restore the previous version. Confirm the running version and verified state before reporting success. Do not remove speed-baselines.json or update-settings.json.

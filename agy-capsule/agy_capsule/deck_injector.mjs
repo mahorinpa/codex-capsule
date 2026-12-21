@@ -1430,6 +1430,7 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
             <span data-el="versionName"></span>
             <button type="button" class="dk-speed-setting-toggle" data-el="versionCheck"></button>
           </div>
+          <div data-el="lastCheck" style="font-size:.88em;line-height:1.45;margin-top:3px;opacity:.82" hidden></div>
         </div>
       </div>
 
@@ -1542,6 +1543,7 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
             </div>
             <div class="dk-upd-copy-status" data-upd="copy-status"></div>
             <textarea class="dk-upd-diag-field" data-upd="diagnostics" rows="5" readonly hidden></textarea>
+            <div data-el="lastCheck" style="font-size:.9em;line-height:1.5;opacity:.82" hidden></div>
             <div class="dk-upd-foot">
               <div class="dk-upd-foot-left">
                 <button type="button" class="dk-upd-toggle" data-upd="notify" data-active="true" aria-pressed="true"><span data-upd="notify-label"></span><svg class="dk-upd-ico-on" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><svg class="dk-upd-ico-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
@@ -2392,6 +2394,17 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
       name.textContent = 'Codex Capsule v'+u.currentVersion;
       button.disabled = !!u.checking || u.install?.status === 'updating';
       button.textContent = u.checking ? labels.versionChecking : u.checkResult?.status==='current' ? labels.versionUpToDate : labels.versionCheck;
+    }
+    for (const info of root.querySelectorAll('[data-el="lastCheck"]')) {
+      info.hidden = !u?.lastCheck;
+      if (info.hidden) continue;
+      const fmt=ms=>new Date(ms).toLocaleTimeString(root.dataset.language||'en',{hour:'2-digit',minute:'2-digit',hour12:false});
+      const mode=u.lastSource==='check'?labels.checkedManual:labels.checkedAuto;
+      const found=u.update ? 'v'+u.update.latestVersion : labels.versionUpToDate;
+      const result=u.lastError ? (u.nextCheck ? labels.retryAt+' '+fmt(u.nextCheck) : labels.versionCheckFailed) : found;
+      const text=mode+' '+fmt(u.lastCheck)+' · '+result;
+      if(info.textContent!==text)info.textContent=text;
+      info.title=new Date(u.lastCheck).toLocaleString(root.dataset.language||'en');
     }
     const showUpdateCapsule = !!u && (u.update || u.manual && (u.checking || u.checkResult?.status==='error' || u.checkResult?.status==='current'));
     const showUpdate = Boolean(u?.update);
@@ -3399,6 +3412,8 @@ function installRuntime(owner, hash, vscodeSidebar) {
     pendingUpdateActionRev += 1;
   };
   window.__agyCapsuleUpdateAction = dispatchUpdateAction;
+  const networkRestored=()=>{ if(!pendingUpdateAction) dispatchUpdateAction({type:'online'}); };
+  window.addEventListener?.('online',networkRestored);
   const bubbleColors = createBubbleColorRuntime(BUBBLE_COLOR_PRESETS, BUBBLE_COLOR_CSS);
   const timeline = createTimelineRuntime(TIMELINE_CSS);
   const launchPanel = createLaunchPanelRuntime(LAUNCH_PANEL_CSS, findMainFooters);
@@ -3793,6 +3808,7 @@ function installRuntime(owner, hash, vscodeSidebar) {
       if (window.__agyCapsuleQuotaManualRefresh === triggerManualQuotaRefresh) {
         delete window.__agyCapsuleQuotaManualRefresh;
       }
+      window.removeEventListener?.('online',networkRestored);
       if (window.__agyCapsuleUpdateAction === dispatchUpdateAction) {
         delete window.__agyCapsuleUpdateAction;
       }

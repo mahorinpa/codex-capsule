@@ -18,9 +18,15 @@ const portFile = process.env.CODEX_CDP_PORT_FILE || join(appData, 'Codex', 'web'
 const basePrefs = codexPrefs();
 import {updater} from './updater.mjs';
 const updates=updater();
-const autoCheck=()=>void updates.action({type:'auto'});
+async function updateAction(action) {
+  const before=updates.read().sig;
+  await updates.action(action);
+  if (before!==updates.read().sig) await injector.tick();
+}
+const autoCheck=()=>void updateAction({type:'auto'}).catch(e=>console.error('[updates]',e.message));
+// Poll local deadlines only. Sleeping laptops resume on the next tick.
 setTimeout(autoCheck,15000).unref();
-setInterval(autoCheck,6*3600000).unref();
+setInterval(autoCheck,30000).unref();
 const attachedAt = Date.now();
 let stopped = false;
 
@@ -47,7 +53,7 @@ const injector = startDeckInjector(inspectCodex, {
   },
   onSpeedMode: changeSpeedMode,
   readUpdateState: updates.read,
-  onUpdateAction: action=>void updates.action(action),
+  onUpdateAction: action=>void updateAction(action).catch(e=>console.error('[updates]',e.message)),
   composerOrigin: () => CODEX_ORIGIN,
   targetOrigin: codexOrigin,
   now: Date.now,

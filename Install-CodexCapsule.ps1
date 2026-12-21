@@ -75,6 +75,8 @@ try {
     'codex/Setup.ps1'
     'codex/Update.ps1'
     'codex/updater.mjs'
+    'codex/version_check.mjs'
+    'codex/update_archive.mjs'
     'codex/updater.test.mjs'
     'codex/WatcherControl.ps1'
     'codex/astra.test.mjs'
@@ -155,9 +157,20 @@ try {
       Add-Type -Path (Join-Path $stage 'codex\Background.cs') -OutputAssembly (Join-Path $stage 'CapsuleBackground.exe') -OutputType WindowsApplication
       Push-Location -LiteralPath $stage
       try {
-        & $node --input-type=module -e "import './codex/codex_reader.mjs';import './codex/context_limits.mjs';import './codex/updater.mjs';import './agy-capsule/agy_capsule/deck_injector.mjs'"
+        & $node --input-type=module -e "import './codex/codex_reader.mjs';import './codex/context_limits.mjs';import './codex/updater.mjs';import './codex/version_check.mjs';import './codex/update_archive.mjs';import './agy-capsule/agy_capsule/deck_injector.mjs'"
         if ($LASTEXITCODE -ne 0) { throw 'Invalid runtime modules.' }
       } finally { Pop-Location }
+      $liveDesktop = $null
+      $statusFile = Join-Path $logDir 'status.json'
+      if ($Json -and (Split-Path $source -Leaf) -eq 'release' -and
+          (Split-Path (Split-Path $source -Parent) -Leaf) -match '^codex-capsule-[a-zA-Z0-9]{6}$' -and
+          (Test-Path -LiteralPath $statusFile)) {
+        $prior = Get-Content -LiteralPath $statusFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($prior.verified -and $prior.desktopPid) {
+          $client = Get-Process -Id $prior.desktopPid -ErrorAction SilentlyContinue
+          if ($client -and $client.StartTime.ToUniversalTime().Ticks.ToString() -eq $prior.desktopStart) { $liveDesktop = $client }
+        }
+      }
       Stop-InstalledCapsuleWatcher
       $stopped = $true
       foreach ($old in (Get-Process -Name CapsuleBackground -ErrorAction SilentlyContinue)) {
@@ -188,19 +201,35 @@ try {
       $registered = $true
       $started = [DateTime]::UtcNow
       Start-ScheduledTask -TaskName $taskName -TaskPath '\'
-      $result.embedding = Wait-CapsuleReady $started $logDir $seconds
+      $verificationWindow = if ($liveDesktop) { [Math]::Max(20,[int]$seconds) } else { $seconds }
+      $result.embedding = Wait-CapsuleReady $started $logDir $verificationWindow
+      if ($liveDesktop -and !$liveDesktop.HasExited -and $result.embedding -ne 'verified') {
+        throw 'Hot update could not verify the composer. Restoring previous version.'
+      }
       $result.watcher = 'running'
     } catch {
       $failure = $_
       if ($registered) {
         Stop-InstalledCapsuleWatcher
         Stop-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction SilentlyContinue
+        foreach ($hostProcess in (Get-Process -Name CapsuleBackground -ErrorAction SilentlyContinue)) {
+          if ($hostProcess.Path -eq $hostExe -and !$hostProcess.WaitForExit(5000)) {
+            throw "Cannot roll back while new host is exiting. Backup: $backup"
+          }
+        }
       }
       if ($replaced) { [IO.Directory]::Move($root,$stage) }
       if ($result.backup) { [IO.Directory]::Move($backup,$root); $result.backup=$null }
       if ($registered) {
         if ($previousXml) { Register-ScheduledTask -TaskName $taskName -Xml $previousXml -Force | Out-Null }
         else { Unregister-ScheduledTask -TaskName $taskName -TaskPath '\' -Confirm:$false }
+      }
+      if ($stopped -and $previousRunning -and $liveDesktop) {
+        # The restored updater reads this receipt on startup, before its worker returns.
+        try {
+          @{target=$result.version;status='failed';phase='rollback'} | ConvertTo-Json |
+            Set-Content -LiteralPath (Join-Path $logDir 'update-result.json') -Encoding UTF8
+        } catch { Write-Verbose 'Unable to persist rollback notice' }
       }
       if ($stopped -and $previousRunning) { Start-ScheduledTask -TaskName $taskName -TaskPath '\' }
       throw $failure
