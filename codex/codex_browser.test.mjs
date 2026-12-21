@@ -58,7 +58,7 @@ try {
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));
   await page.evaluate(({ firstThread, secondThread }) => {
-    globalThis.__agyCapsulePresentation = { version: 116 }; // previous hot-loaded dictionary
+    globalThis.__agyCapsulePresentation = { version: 117 }; // previous hot-loaded dictionary
     const root = { stateNode: {} };
     root.stateNode.current = root;
     const alternate = { return: { stateNode: root.stateNode }, memoizedProps: { conversationId: secondThread } };
@@ -72,6 +72,7 @@ try {
       memoizedProps: { conversationId: firstThread },
     };
   }, { firstThread, secondThread });
+  let update={currentVersion:'0.3.9',notifyUpdates:true}, clicked='';
   let mounted = false, notices = 0;
   let observedId;
   let secondThreadHasUsage = false;
@@ -108,7 +109,11 @@ try {
     if (['fast','normal'].includes(cmd.action)) manual.fast=cmd.action==='fast';
     if (['declare','undo'].includes(cmd.action)) manual.canUndo=cmd.action==='declare';
     return true;
-  }, get mountNotice() { return notices ? '' : 'Installed OK'; }, onNoticeShown() { notices++; }, composerOrigin: () => origin, onMounted: value => { mounted ||= value; } });
+  }, readUpdateState:()=>({state:update,sig:JSON.stringify(update)}),
+    onUpdateAction:a=>{
+      if(a.type==='check')update.update={currentVersion:'0.3.9',latestVersion:'0.4.0',releaseUrl:'https://github.com/mahorinpa/codex-capsule/releases/tag/v0.4.0'};
+      if(a.type==='install')clicked=a.version;
+    }, get mountNotice() { return notices ? '' : 'Installed OK'; }, onNoticeShown() { notices++; }, composerOrigin: () => origin, onMounted: value => { mounted ||= value; } });
   injector = startInjector();
   const host = page.locator('[data-composer-leading-controls]').locator('#agy-capsule-host');
   const pill = host.locator('[data-el="grpCtx"] > .dk-pill');
@@ -147,6 +152,17 @@ try {
   assert.equal(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
   assert.equal(await panel.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(19, 19, 23)');
   if (process.env.CAPSULE_SCREENSHOT) await page.screenshot({ path: process.env.CAPSULE_SCREENSHOT });
+  await panel.locator('[data-el=versionCheck]').click({timeout:5000});
+  const updatePill=host.locator('.dk-pill-update');
+  await updatePill.hover({timeout:8000});
+  if(process.env.CAPSULE_UPDATE_PREVIEW) await page.screenshot({path:process.env.CAPSULE_UPDATE_PREVIEW});
+  assert.match(await updatePill.innerText(),/0\.4\.0/);
+  await host.locator('[data-upd=update]').click({timeout:4000});
+  for(let i=0;i<15&&!clicked;i++){await injector.tick();await delay(100);}
+  assert.equal(clicked,'0.4.0');
+  update={currentVersion:'0.3.9',notifyUpdates:true};
+  await updatePill.waitFor({state:'hidden',timeout:8000});
+  await pill.hover();
   const fraction = panel.locator('[data-k=usedFrac]');
   await fraction.hover({ timeout: 3000 });
   const windowInfo = panel.locator('.dk-window-tip');
@@ -358,4 +374,5 @@ async function preview(page, lang) {
     await demo.screenshot({path:join(process.env.CAPSULE_PREVIEW_DIR,lang+'.png'),clip:{x:0,y:0,width:610,height}});
   } finally { await demo.close(); }
 }
+
 

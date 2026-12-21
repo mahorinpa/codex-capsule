@@ -328,11 +328,11 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
   if (host.getAttribute('translate') !== 'no') host.setAttribute('translate', 'no');
 
   // Upgrade or initialize DOM structure in-place
-  if (root.getAttribute('data-deck-ver') !== '167') {
+  if (root.getAttribute('data-deck-ver') !== '168') {
     release(root);
     root._pinnedGroup = null;
     root.removeAttribute('data-pinned');
-    root.setAttribute('data-deck-ver', '167');
+    root.setAttribute('data-deck-ver', '168');
     root._speedActivity = null;
     root._motionPrev = null;
     root.style.cssText = [
@@ -862,8 +862,8 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
           --muted-foreground: #898990;
           --border: rgba(255,255,255,.08);
         }
-        #deck-metrics-strip .dk-grp .dk-ctx-pop:popover-open { display: block; pointer-events: auto; }
-        #deck-metrics-strip .dk-grp:has(.dk-ctx-pop:popover-open, .dk-speed-percent-pop:popover-open)::after {
+        #deck-metrics-strip .dk-grp :is(.dk-ctx-pop,.dk-update-pop):popover-open { display: block; pointer-events: auto; }
+        #deck-metrics-strip .dk-grp:has(.dk-ctx-pop:popover-open, .dk-update-pop:popover-open, .dk-speed-percent-pop:popover-open)::after {
           content: ''; position: absolute; bottom: 100%; left: 0; right: 0; height: 10px;
         }
         #deck-metrics-strip .dk-used-frac { cursor: help; }
@@ -1426,6 +1426,10 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
             <span data-i18n="speedPercentTest">Speed percentage (experimental)</span>
             <button type="button" class="dk-speed-setting-toggle" data-el="speedPercentToggle" aria-pressed="false">Off</button>
           </div>
+          <div class="dk-speed-setting-row" data-el="versionRow" hidden>
+            <span data-el="versionName"></span>
+            <button type="button" class="dk-speed-setting-toggle" data-el="versionCheck"></button>
+          </div>
         </div>
       </div>
 
@@ -1689,7 +1693,7 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
       root._pinnedGroup = null;
       root.removeAttribute('data-pinned');
     };
-    root._layoutPopovers = (grp = root._pinnedGroup || root.querySelector('.dk-grp:hover, .dk-grp:has(.dk-ctx-pop:hover, .dk-speed-percent-pop:hover)')) => {
+    root._layoutPopovers = (grp = root._pinnedGroup || root.querySelector('.dk-grp:hover, .dk-grp:has(.dk-ctx-pop:hover, .dk-update-pop:hover, .dk-speed-percent-pop:hover)')) => {
       const candidate = grp && !grp.hidden && !grp.dataset.dismissed && !root.classList.contains('dk-hide-all')
         ? grp.querySelector('.dk-pop') : null;
       const pop = candidate && !candidate.hidden ? candidate : null;
@@ -1830,6 +1834,11 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
       });
     }
     root._updateUi = { copyState: '', copyKind: '', copiedInstallKey: '', copyRequest: 0, latestData: null, latestLabels: null };
+    root.querySelector('[data-el="versionCheck"]').addEventListener('click', e=>{
+      e.stopPropagation();
+      root._closePinned();
+      window.__agyCapsuleUpdateAction?.({type:'check'});
+    });
     const grpUpdateInit = root.querySelector('[data-el="grpUpdate"]');
     if (grpUpdateInit) {
       const updGet = name => grpUpdateInit.querySelector(`[data-upd="${name}"]`);
@@ -1843,13 +1852,13 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
         const req = ++ui.copyRequest;
         const installKey = JSON.stringify(install);
         const { step = 'footer-request', code, path, restored } = install.diagnostics || {};
-        const diagnostics = 'agy-capsule update diagnostics\n' + JSON.stringify({
+        const diagnostics = 'Codex Capsule update diagnostics\n' + JSON.stringify({
           system: u.diagnosticSystem, currentVersion: upd.currentVersion, targetVersion: upd.latestVersion,
           reason: install.reason, step, code, path, restored,
         }, null, 2);
         let text = diagnostics;
         if (kind === 'prompt') {
-          const script = u.diagnosticSystem?.startsWith('win32') ? 'update.bat' : 'sh update.sh';
+          const script = 'Install.cmd';
           const prompt = (t.versionUpdatePrompt || '')
             .replace('{release}', upd.releaseUrl || u.releasesUrl || '')
             .replace('{script}', script);
@@ -1869,8 +1878,9 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
         e.stopPropagation();
         const state = grpUpdateInit.dataset.updateState;
         const u = root._updateUi.latestData;
+        if (!e.isTrusted) return;
         if (state === 'check-error') window.__agyCapsuleUpdateAction?.({ type: 'check' });
-        else if (u?.update?.latestVersion) window.__agyCapsuleUpdateAction?.({ type: 'install', version: u.update.latestVersion });
+        else if (u?.update?.latestVersion) window.__agyCapsuleUpdateAction?.({ type: 'install', version: u.update.latestVersion },e);
       });
       updGet('dismiss')?.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -2373,7 +2383,17 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
     const u = !childAnchor ? d.updateState : null;
     const uUi = root._updateUi;
     if (uUi) { uUi.latestData = u; uUi.latestLabels = labels; }
-    const showUpdateCapsule = d.prefs?.notifyUpdates === true && d.prefs?.showUpdateCapsule !== false;
+    const row = root.querySelector('[data-el="versionRow"]');
+    row.hidden = !u?.currentVersion;
+    row.style.display = row.hidden ? 'none' : 'flex';
+    if (!row.hidden) {
+      const name = row.querySelector('[data-el="versionName"]');
+      const button = row.querySelector('[data-el="versionCheck"]');
+      name.textContent = 'Codex Capsule v'+u.currentVersion;
+      button.disabled = !!u.checking || u.install?.status === 'updating';
+      button.textContent = u.checking ? labels.versionChecking : u.checkResult?.status==='current' ? labels.versionUpToDate : labels.versionCheck;
+    }
+    const showUpdateCapsule = !!u && (u.update || u.manual && (u.checking || u.checkResult?.status==='error' || u.checkResult?.status==='current'));
     const showUpdate = Boolean(u?.update);
     const install = u?.install || null;
     const checkResult = u?.checkResult || null;
@@ -2382,6 +2402,7 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
       : checkResult?.status === 'error' ? 'check-error'
       : checkResult?.status === 'current' ? 'current' : '';
     updateCapsuleVisible = Boolean(!childAnchor && showUpdateCapsule && uState);
+    if (!updateCapsuleVisible && root._pinnedGroup === grpUpdate) root._closePinned();
     grpUpdate.hidden = !updateCapsuleVisible;
     grpUpdate.dataset.updateState = updateCapsuleVisible ? (uState || 'none') : 'none';
     if (updateCapsuleVisible) {
@@ -2469,7 +2490,7 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
       const inlineLink = Boolean(uState === 'available' && linkUrl);
       if (relWrap && relLink) {
         relWrap.hidden = !inlineLink;
-        setTxt(relLink, 'Release');
+        setTxt(relLink, labels.versionRelease || 'Release');
         if (inlineLink) relLink.href = linkUrl;
         else relLink.removeAttribute('href');
       }
@@ -3370,7 +3391,9 @@ function installRuntime(owner, hash, vscodeSidebar) {
     if (activeQuotaEntry) composerQuotaScheduler.requestManualRefresh();
   };
   window.__agyCapsuleQuotaManualRefresh = triggerManualQuotaRefresh;
-  const dispatchUpdateAction = (action) => {
+  const dispatchUpdateAction = (action,event) => {
+    if (action?.type === 'install' && (!event?.isTrusted || event.type !== 'click' ||
+        event.currentTarget?.dataset?.upd !== 'update')) return;
     if (disposed || !action || typeof action !== 'object') return;
     pendingUpdateAction = action;
     pendingUpdateActionRev += 1;
@@ -4389,4 +4412,5 @@ export function startDeckInjector(inspect, options = {}) {
 
 
 export { findMainFooters, findCodexModelButton };
+
 

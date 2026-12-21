@@ -73,6 +73,9 @@ try {
     'codex/ColdStart.ps1'
     'codex/ColdStart.test.ps1'
     'codex/Setup.ps1'
+    'codex/Update.ps1'
+    'codex/updater.mjs'
+    'codex/updater.test.mjs'
     'codex/WatcherControl.ps1'
     'codex/astra.test.mjs'
     'codex/codex_browser.test.mjs'
@@ -152,7 +155,7 @@ try {
       Add-Type -Path (Join-Path $stage 'codex\Background.cs') -OutputAssembly (Join-Path $stage 'CapsuleBackground.exe') -OutputType WindowsApplication
       Push-Location -LiteralPath $stage
       try {
-        & $node --input-type=module -e "import './codex/codex_reader.mjs';import './codex/context_limits.mjs';import './agy-capsule/agy_capsule/deck_injector.mjs'"
+        & $node --input-type=module -e "import './codex/codex_reader.mjs';import './codex/context_limits.mjs';import './codex/updater.mjs';import './agy-capsule/agy_capsule/deck_injector.mjs'"
         if ($LASTEXITCODE -ne 0) { throw 'Invalid runtime modules.' }
       } finally { Pop-Location }
       Stop-InstalledCapsuleWatcher

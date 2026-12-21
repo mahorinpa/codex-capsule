@@ -53,7 +53,7 @@ Choose **This chat** or **All chats**, then all time, 5 min, 30 min, 5 h or 24 h
 ## Install
 
 1. Install the Microsoft Store edition of Codex and [Node.js](https://nodejs.org/) 22.4 or newer. The installer uses Windows PowerShell 5.1 and .NET Framework.
-2. Download the [Windows ZIP](https://github.com/mahorinpa/codex-capsule/releases/download/v0.3.8/codex-capsule-0.3.8-windows-x64.zip) from [**Releases**](https://github.com/mahorinpa/codex-capsule/releases/tag/v0.3.8), or choose **Code → Download ZIP** for the source. Extract the entire folder and run `Install.cmd`.
+2. Download the [Windows ZIP](https://github.com/mahorinpa/codex-capsule/releases/download/v0.3.9/codex-capsule-0.3.9-windows-x64.zip) from [**Releases**](https://github.com/mahorinpa/codex-capsule/releases/tag/v0.3.9), or choose **Code → Download ZIP** for the source. Extract the entire folder and run `Install.cmd`.
 3. Fully quit Codex, including the tray instance, then open it normally. On a fresh launch, Codex may close and reopen once. The capsule appears when the composer is visible.
 
 After extraction, compare the ZIP SHA-256 with the matching .sha256 release asset before running anything. After reopening Codex, open a chat. A brief confirmation appears above the capsule on the first verified mount. To check again, run the command below.
@@ -74,8 +74,12 @@ Upgrades keep the prior app under `%LOCALAPPDATA%\CodexCapsule\previous-*` and r
 [Windows agent guide](docs/windows-install.md) · [Response file](install.response.json)
 
 ~~~text
-Install Codex Capsule from https://github.com/mahorinpa/codex-capsule/releases/tag/v0.3.8. Follow docs/windows-install.md and use install.response.json. Run the read-only checks first. Do not quit Codex or modify shortcuts. Report the version, watcher status and whether embedding was verified. After installation, explain automatic speed tracking and when to correct a misidentified tier.
+Install Codex Capsule from https://github.com/mahorinpa/codex-capsule/releases/tag/v0.3.9. Follow docs/windows-install.md and use install.response.json. Run the read-only checks first. Do not quit Codex or modify shortcuts. Report the version, watcher status and whether embedding was verified. After installation, explain automatic speed tracking and when to correct a misidentified tier.
 ~~~
+
+### Capsule updates
+
+Select **Check updates** in the main popover. By default the capsule checks GitHub for stable releases every six hours. Hover over the update pill to review the version. Only **Update** downloads the Windows ZIP, verifies SHA256 and reloads the capsule without restarting Codex. Turn off **Update alerts** to disable background checks. Manual checks remain available. The checksum and ZIP come from the same repository and detect download corruption.
 
 ## Local data
 

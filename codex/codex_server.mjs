@@ -16,6 +16,11 @@ try {
 const appData = process.env.APPDATA || join(homedir(), 'AppData', 'Roaming');
 const portFile = process.env.CODEX_CDP_PORT_FILE || join(appData, 'Codex', 'web', 'Codex', 'DevToolsActivePort');
 const basePrefs = codexPrefs();
+import {updater} from './updater.mjs';
+const updates=updater();
+const autoCheck=()=>void updates.action({type:'auto'});
+setTimeout(autoCheck,15000).unref();
+setInterval(autoCheck,6*3600000).unref();
 const attachedAt = Date.now();
 let stopped = false;
 
@@ -41,6 +46,8 @@ const injector = startDeckInjector(inspectCodex, {
     try { unlinkSync(flag); } catch {}
   },
   onSpeedMode: changeSpeedMode,
+  readUpdateState: updates.read,
+  onUpdateAction: action=>void updates.action(action),
   composerOrigin: () => CODEX_ORIGIN,
   targetOrigin: codexOrigin,
   now: Date.now,

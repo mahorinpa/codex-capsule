@@ -4,10 +4,10 @@
 
 ## 0. Download and verify
 
-For a repository link, prefer the official [v0.3.8 Release](https://github.com/mahorinpa/codex-capsule/releases/tag/v0.3.8) over git clone. Download both codex-capsule-0.3.8-windows-x64.zip and the same name plus .sha256 into a fresh directory. If an explicit local release is supplied, use that pair. Stop on missing or mismatched checksum. The checksum detects corruption, not compromise of the publisher account.
+For a repository link, prefer the official [v0.3.9 Release](https://github.com/mahorinpa/codex-capsule/releases/tag/v0.3.9) over git clone. Download both codex-capsule-0.3.9-windows-x64.zip and the same name plus .sha256 into a fresh directory. If an explicit local release is supplied, use that pair. Stop on missing or mismatched checksum. The checksum detects corruption, not compromise of the publisher account.
 
 ~~~powershell
-$zip = 'codex-capsule-0.3.8-windows-x64.zip'
+$zip = 'codex-capsule-0.3.9-windows-x64.zip'
 $expected = ((Get-Content -LiteralPath "$zip.sha256" -Raw -ErrorAction Stop).Trim() -split '\s+')[0]
 if ($expected -notmatch '^[0-9a-f]{64}$' -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256 -ErrorAction Stop).Hash -ne $expected) { throw 'SHA-256 mismatch' }
 Expand-Archive -LiteralPath $zip -DestinationPath .\capsule -ErrorAction Stop
@@ -74,6 +74,8 @@ Include the appropriate reminder in the installation report. Never change the us
 The capsule reads a private client UI field. If it is unavailable, Local group is a statistical fallback. Only the first observed tier is pinned during a running turn. Changing the picker mid-turn takes effect next turn. Local overrides never change the actual service tier.
 
 ## Maintenance
+
+From v0.3.9, use Check updates in the main popover for later releases. Only the user should click Update. Background checks contact GitHub every six hours unless disabled. Never change update preferences during installation.
 
 Files and logs live under `%LOCALAPPDATA%\CodexCapsule`. The installer stages the new app before replacing the old one. Upgrades retain previous-* folders. Only when asked to uninstall, run the following and check its exit code and JSON. It leaves data and app files in place. Fully quitting Codex closes the port.
 
