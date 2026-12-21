@@ -15,6 +15,7 @@ jobs:
           persist-credentials: false
       - name: Package tracked files without directory entries
         run: |
+          test "$(git rev-parse HEAD)" = "8581ba446aea3f5e620147e3102c9a87e433f1d6"
           python3 - <<'PY'
           import hashlib, pathlib, subprocess, zipfile
           dest = pathlib.Path('codex-capsule-0.3.11-windows-x64.zip')
