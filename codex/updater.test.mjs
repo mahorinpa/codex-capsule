@@ -126,3 +126,48 @@ test('hot update replaces the v0.3.10 dictionary for all locales',async()=>{
     for(const key of ['checkedAuto','checkedManual','retryAt'])assert.ok(dictionaries[locale][key]);
   }
 });
+
+import {proxyFor,transport,downloadArchive,UpdateError} from './update_archive.mjs';
+const rawUrl='https://raw.githubusercontent.com/mahorinpa/codex-capsule/v0.4.1/package.json';
+test('proxy resolution preserves explicit bypass and consults Windows only without an environment proxy',async()=>{
+  const env={HTTPS_PROXY:'127.0.0.1:1234',NO_PROXY:'.github.com, foo.test:443'};
+  const never=()=>assert.fail('unnecessary system lookup');
+  assert.equal(await proxyFor(rawUrl,env,never),'http://127.0.0.1:1234/');
+  assert.equal(await proxyFor('https://api.github.com',env,never),'');
+  assert.equal(await proxyFor(rawUrl,{no_proxy:'*'},never),'');
+  assert.equal(await proxyFor(rawUrl,{http_proxy:'http://localhost:3128'},never),'http://localhost:3128/');
+  assert.equal(await proxyFor(rawUrl,{},origin=>{
+    assert.equal(origin,'https://raw.githubusercontent.com');
+    return 'https://p.example';
+  }),'https://p.example/');
+  await assert.rejects(proxyFor(rawUrl,{HTTPS_PROXY:'file:///bad'}),/download/);
+});
+test('backup transport preserves proxy and handles connection failures, broken bodies and 5xx',async()=>{
+  const route=async()=>'http://localhost:1234/';
+  for(const node of [async()=>{throw Error('reset')},async()=>new Response(null,{status:502})]){
+    let calls=0;
+    const fetchImpl=transport({node,supportsProxy:true,route,curl:async(url,opts,p,limit)=>{
+      assert.equal(p,await route());assert.equal(limit,16);calls++;return new Response('ok');
+    }});
+    assert.equal(String(await downloadArchive(rawUrl,{raw:true,fetchImpl,maxBytes:16})),'ok');
+    assert.equal(calls,1);
+  }
+});
+test('fallback keeps host restrictions and never retries limits or oversized responses',async()=>{
+  let calls=0;
+  const options={route:async()=>'',curl:async()=>{calls++;return Response.redirect('https://example.org/a')}};
+  const broken=transport({...options,node:async()=>{throw Error('offline')}});
+  await assert.rejects(downloadArchive(rawUrl,{raw:true,fetchImpl:broken}),/redirect/);
+  assert.equal(calls,1);
+  await assert.rejects(broken('https://example.org/a'),/redirect/);
+  const rate=transport({...options,node:async()=>new Response(null,{status:429})});
+  await assert.rejects(downloadArchive(rawUrl,{raw:true,fetchImpl:rate}),/rateLimit/);
+  const oversized=transport({...options,node:async()=>{throw new UpdateError('size')}});
+  await assert.rejects(oversized(rawUrl),/size/);
+  assert.equal(calls,1);
+});
+test('older Node uses system curl for a proxy, with no silent direct connection',async()=>{
+  const request=transport({supportsProxy:false,route:async()=>'http://localhost:1234/',
+    node:async()=>assert.fail('direct'),curl:async()=>new Response('ok')});
+  assert.equal(await (await request(rawUrl)).text(),'ok');
+});

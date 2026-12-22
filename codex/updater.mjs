@@ -1,5 +1,5 @@
 import {createVersionChecker, CURRENT_VERSION as CURRENT, RELEASES_URL as releases} from './version_check.mjs';
-import {downloadArchive} from './update_archive.mjs';
+import {downloadArchive,updateFetch} from './update_archive.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {stageRuntime,slotName} from './runtime_update.mjs';
 import {basename} from 'node:path';
@@ -21,8 +21,9 @@ export function newer(a,b) {
   const delta=a.split('.').map((n,i)=>Number(n)-Number(b.split('.')[i]));
   return delta.find(n=>n!==0)>0;
 }
-export async function latest(request=fetch) {
-  const res=await request(releases+'/latest',{redirect:'manual',signal:AbortSignal.timeout(15000)});
+export async function latest(request=updateFetch) {
+  const suffix=request===updateFetch?'?capsule='+Date.now():'';
+  const res=await request(releases+'/latest'+suffix,{redirect:'manual',signal:AbortSignal.timeout(15000)});
   const url=res.headers.get('location') || '';
   await res.body?.cancel();
   const tag=url.slice((releases+'/tag/v').length);
@@ -35,7 +36,7 @@ async function asset(url,maxBytes,fetchImpl) {
   return downloadArchive(url,{maxBytes,fetchImpl,timeoutMs:90000});
 }
 
-export function releaseCheck(currentVersion,request=fetch,now=Date.now) {
+export function releaseCheck(currentVersion,request=updateFetch,now=Date.now) {
   const query=createVersionChecker({currentVersion,fetchImpl:request,now});
   return async () => {
     const result=await query();
@@ -47,7 +48,7 @@ export function releaseCheck(currentVersion,request=fetch,now=Date.now) {
   };
 }
 
-async function confirmRelease(target,request=fetch) {
+async function confirmRelease(target,request=updateFetch) {
   if (!version.test(target)) fail('invalidRelease');
   let confirmed;
   try { confirmed=await latest(request); }
@@ -57,7 +58,7 @@ async function confirmRelease(target,request=fetch) {
   }
   if (confirmed!==target) fail('releaseChanged');
 }
-export async function download(target,request=fetch) {
+export async function download(target,request=updateFetch) {
   await confirmRelease(target,request);
   const name='codex-capsule-'+target+'-windows-x64.zip';
   const url=releases+'/download/v'+target+'/'+name;
@@ -93,7 +94,7 @@ export async function launch(target,zip) {
 }
 
 export function updater({dir=resolve(app,'..'),current=JSON.parse(readFileSync(join(root,'package.json'))).version,
-  now=Date.now,check=releaseCheck(current,fetch,now),fetchZip=download,apply=launch,sleep=delay,installed=process.platform==='win32' && !process.env.CODEX_SWITCHER_CAPSULE_PROFILE &&
+  now=Date.now,check=releaseCheck(current,updateFetch,now),fetchZip=download,apply=launch,sleep=delay,installed=process.platform==='win32' && !process.env.CODEX_SWITCHER_CAPSULE_PROFILE &&
     resolve(app).toLowerCase()===resolve(process.env.LOCALAPPDATA||'.','CodexCapsule/app').toLowerCase() && existsSync(join(app,'CapsuleBackground.exe'))}={}) {
   const file=join(dir,'update-settings.json');
   const receipt=join(dir,'update-result.json');

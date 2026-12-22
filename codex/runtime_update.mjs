@@ -2,7 +2,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {inflateRawSync} from 'node:zlib';
 import {readFile,writeFile,readdir,mkdir,rm,rename,lstat} from 'node:fs/promises';
 import {join,dirname,resolve} from 'node:path';
-import {downloadArchive,UpdateError} from './update_archive.mjs';
+import {downloadArchive,UpdateError,updateFetch} from './update_archive.mjs';
 import {RELEASES_URL,REPO} from './version_check.mjs';
 
 const digest=data=>createHash('sha256').update(data).digest('hex');
@@ -55,7 +55,7 @@ async function compatible(base,app) {
   }
   return true;
 }
-export async function stageRuntime({app,current,target,request=fetch}) {
+export async function stageRuntime({app,current,target,request=updateFetch}) {
   if(!/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(target))invalid();
   const url=RELEASES_URL+'/download/v'+target+'/';
   const get=(name,maxBytes)=>downloadArchive(url+name,{fetchImpl:request,maxBytes,timeoutMs:30000});
