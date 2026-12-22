@@ -1,0 +1,44 @@
+name: Publish Codex Capsule v0.4.3
+on:
+  push:
+    branches: [release/v0.4.3]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0d28e4ed76b8125332eff3c673e994d53ed14e2e
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check and package
+        run: |
+          test "$(git rev-parse HEAD)" = "0d28e4ed76b8125332eff3c673e994d53ed14e2e"
+          npm run check
+          npm test
+          python3 tools/package_release.py dist
+          cd dist
+          sha256sum --check *.sha256
+          unzip -t runtime.zip
+          unzip -t codex-capsule-0.4.3-windows-x64.zip
+      - name: Publish verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'EOF'
+          ### 更新内容
+          - 检查新版时，GitHub API、Atom 订阅和最新发布页都会请求新数据，减少旧缓存引起的版本冲突。
+          - 只刷新版本信息，保留固定版本文件和签名下载地址。继续使用 v0.4.2 的自动代理识别和备用下载。
+          ### 如何升级
+          在主胶囊中检查更新并点击「更新」。从 v0.4.2 升级仅涉及 3 个运行文件，下载异常时自动尝试备用方式。
+
+          手动安装请选择 **codex-capsule-0.4.3-windows-x64.zip**，校验同名 SHA256 后完整解压，运行 Install.cmd。runtime.zip 和 manifest.json 供内置更新器使用。
+          EOF
+          gh release create v0.4.3 dist/* --draft --target 0d28e4ed76b8125332eff3c673e994d53ed14e2e --title 'Codex Capsule v0.4.3 · 减少代理缓存造成的版本不同步' --notes-file notes.md
+          test "$(gh release view v0.4.3 --json assets --jq '.assets | length')" = 6
+          gh release edit v0.4.3 --draft=false --latest
