@@ -9,12 +9,12 @@ export class UpdateError extends Error {
 const allowedHosts = new Set(['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com']);
 const redirects = new Set([301, 302, 303, 307, 308]);
 export async function downloadArchive(startUrl, {
-  fetchImpl = (...args) => fetch(...args), timeoutMs = 30_000, maxBytes = 8 * 1024 * 1024,
+  fetchImpl = (...args) => fetch(...args), timeoutMs = 30_000, maxBytes = 8 * 1024 * 1024, raw = false,
 } = {}) {
   const signal = AbortSignal.timeout(timeoutMs);
   function approvedUrl(value, base) {
     const url = typeof value === 'string' && value && URL.parse(value, base);
-    if (!url || (base && url.hostname === "github.com") || url.protocol !== 'https:' || !allowedHosts.has(url.hostname) || url.port || url.username || url.password) {
+    if (!url || (base && url.hostname === "github.com") || url.protocol !== 'https:' || (raw ? url.hostname !== 'raw.githubusercontent.com' : !allowedHosts.has(url.hostname)) || url.port || url.username || url.password) {
       throw new UpdateError('redirect');
     }
     return url.href;

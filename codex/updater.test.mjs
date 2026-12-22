@@ -119,6 +119,8 @@ test('hot update replaces the v0.3.10 dictionary for all locales',async()=>{
   const {runInNewContext}=await import('node:vm');
   const ctx={__agyCapsulePresentation:{version:118}};
   runInNewContext(getPresentationScript(),ctx);
+  ctx.__agyCapsulePresentation={version:ctx.__agyCapsulePresentation.version};
+  runInNewContext(getPresentationScript(),ctx);
   const {dictionaries}=ctx.__agyCapsulePresentation;
   for(const locale of ['en','zh-CN','zh-TW']){
     for(const key of ['checkedAuto','checkedManual','retryAt'])assert.ok(dictionaries[locale][key]);

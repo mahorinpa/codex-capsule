@@ -70,7 +70,7 @@ function Save-CapsuleStatus([string]$State) {
 }
 
 function Write-WatcherLog([string]$Message) {
-  Add-Content -LiteralPath $watcherLog -Value "$(Get-Date -Format o) $Message" -Encoding UTF8
+  Add-Content -ErrorAction SilentlyContinue -LiteralPath $watcherLog -Value "$(Get-Date -Format o) $Message" -Encoding UTF8
 }
 
 function Stop-CapsuleChild {
@@ -98,7 +98,17 @@ function Find-CodexPortFile($codexProcesses) {
 try {
   try { $ownsMutex = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $ownsMutex = $true }
   if (-not $ownsMutex) { return }
-  if (!$Once) { Add-Type -Path (Join-Path $root 'codex\Background.cs') }
+  if (!$Once) {
+    Add-Type -Path (Join-Path $root 'codex\Background.cs')
+    . (Join-Path $root 'codex\Runtime.ps1')
+    Set-CapsuleRuntime $root
+    if (Test-Path -LiteralPath $activeFile) {
+      try {
+        $active = Get-Content -LiteralPath $activeFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        Set-CapsuleRuntime (Resolve-CapsuleSlot $active)
+      } catch { Write-WatcherLog 'Invalid runtime pointer, using installed base' }
+    }
+  }
   if ($AutoEmbed -and !$Once) {
     Add-Type -Path (Join-Path $root 'codex\ColdStart.cs')
     Write-WatcherLog "Automatic embedding enabled watcher=$PID"
@@ -145,8 +155,9 @@ try {
     $portFile = if ($tracked -and $tracked.Kind -eq 'Debug' -and !$tracked.Process.HasExited) { Find-CodexPortFile @($tracked.Process) }
     $state = if ($portFile) { 'Codex CDP available' } elseif ($tracked) { 'Waiting for a Codex launch with local CDP' } else { 'Waiting for Codex' }
     if ($lastState -ne $state) { Write-WatcherLog $state; $lastState = $state }
+    if (!$Once) { Update-CapsuleRuntime }
     if ($portFile -and -not $Once) {
-      $folders = @((Join-Path $root 'codex'), (Join-Path $root 'agy-capsule\agy_capsule'))
+      $folders = @((Join-Path $runtime 'codex'), (Join-Path $runtime 'agy-capsule\agy_capsule'))
       $files = Get-ChildItem -LiteralPath $folders -File -Filter '*.mjs' -ErrorAction Stop
       $signature = (($files | Sort-Object FullName | ForEach-Object { "$($_.Name)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }) -join [Environment]::NewLine)
       if ($portFile -ne $lastPortFile -or $signature -ne $lastSignature) { Stop-CapsuleChild }
@@ -165,6 +176,14 @@ try {
         $tail = Get-Content -LiteralPath (Join-Path $logDir 'server.err.log') -Tail 10 -ErrorAction SilentlyContinue
         if ($tail -match ("composer mounted, toolbar geometry verified run=" + $env:CAPSULE_RUN_ID + '$') -and !$tracked.Process.HasExited -and !$child.HasExited) {
           Write-WatcherLog "Verified inline capsule in Codex pid=$($tracked.Process.Id)"
+          if ($trial) {
+            try {
+              if (Test-Path -LiteralPath $activeFile) { [IO.File]::Replace($pendingFile,$activeFile,"$activeFile.bak") }
+              else { [IO.File]::Move($pendingFile,$activeFile) }
+              $trial = $null
+              Write-WatcherLog "Committed runtime $version"
+            } catch { Undo-CapsuleTrial; continue }
+          }
           $launchReported = $true
           $lastRestart = [DateTime]::MinValue
         }
@@ -175,11 +194,12 @@ try {
       Save-CapsuleStatus $status
     }
     if ($Once) { Write-Output $state; break }
-    $delay = if ($tracked -and !$tracked.Process.HasExited) { [Math]::Max(1,$IntervalSeconds)*1000 } else { 300 }
+    $delay = if ($trial) { 250 } elseif ($tracked -and !$tracked.Process.HasExited) { [Math]::Max(1,$IntervalSeconds)*1000 } else { 300 }
     while ($delay -gt 0) {
       $step = [Math]::Min(250,$delay)
       if ($stopSignal.WaitOne($step)) { return }
       if ($tracked -and $tracked.Process.HasExited) { break }
+      if (!$trial -and $portFile -and [IO.File]::Exists($pendingFile)) { break }
       $delay -= $step
     }
   } while ($true)

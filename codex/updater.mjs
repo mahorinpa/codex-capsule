@@ -1,6 +1,8 @@
 import {createVersionChecker, CURRENT_VERSION as CURRENT, RELEASES_URL as releases} from './version_check.mjs';
 import {downloadArchive} from './update_archive.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
+import {stageRuntime,slotName} from './runtime_update.mjs';
+import {basename} from 'node:path';
 import {createHash} from 'node:crypto';
 import {readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, unlinkSync} from 'node:fs';
 import {mkdtemp, writeFile, rm} from 'node:fs/promises';
@@ -11,6 +13,7 @@ import {spawn} from 'node:child_process';
 
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const app=slotName.test(basename(root)) ? resolve(root,'..') : root;
 const version = /^([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6})$/;
 function fail(reason) { throw Object.assign(new Error(reason),{reason}); }
 export function newer(a,b) {
@@ -44,7 +47,7 @@ export function releaseCheck(currentVersion,request=fetch,now=Date.now) {
   };
 }
 
-export async function download(target,request=fetch) {
+async function confirmRelease(target,request=fetch) {
   if (!version.test(target)) fail('invalidRelease');
   let confirmed;
   try { confirmed=await latest(request); }
@@ -53,6 +56,9 @@ export async function download(target,request=fetch) {
     confirmed=(await releaseCheck(CURRENT,request)()).latestVersion;
   }
   if (confirmed!==target) fail('releaseChanged');
+}
+export async function download(target,request=fetch) {
+  await confirmRelease(target,request);
   const name='codex-capsule-'+target+'-windows-x64.zip';
   const url=releases+'/download/v'+target+'/'+name;
   const [digest,filename,...rest]=(await asset(url+'.sha256',1024,request)).toString().trim().split(/\s+/);
@@ -78,7 +84,7 @@ export async function launch(target,zip) {
       child.once('exit', code => process.exit(code ?? 1));
     `;
     const worker=spawn(process.execPath,['--input-type=commonjs','-e',relay,shell,'-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',
-      join(root,'codex/Update.ps1'),'-TargetVersion',target],{cwd:tmp,detached:true,windowsHide:true,stdio:'ignore'});
+      join(app,'codex/Update.ps1'),'-TargetVersion',target],{cwd:tmp,detached:true,windowsHide:true,stdio:'ignore'});
     await new Promise((ok,bad)=>{
       worker.once('error',bad);
       worker.once('exit',code=>code===0?ok():bad(Object.assign(new Error('install'),{reason:code===3?'archive':'install'})));
@@ -86,9 +92,9 @@ export async function launch(target,zip) {
   } finally { await rm(tmp,{recursive:true,force:true}).catch(()=>{}); }
 }
 
-export function updater({dir=resolve(root,'..'),current=JSON.parse(readFileSync(join(root,'package.json'))).version,
+export function updater({dir=resolve(app,'..'),current=JSON.parse(readFileSync(join(root,'package.json'))).version,
   now=Date.now,check=releaseCheck(current,fetch,now),fetchZip=download,apply=launch,sleep=delay,installed=process.platform==='win32' && !process.env.CODEX_SWITCHER_CAPSULE_PROFILE &&
-    resolve(root).toLowerCase()===resolve(process.env.LOCALAPPDATA||'.','CodexCapsule/app').toLowerCase() && existsSync(join(root,'CapsuleBackground.exe'))}={}) {
+    resolve(app).toLowerCase()===resolve(process.env.LOCALAPPDATA||'.','CodexCapsule/app').toLowerCase() && existsSync(join(app,'CapsuleBackground.exe'))}={}) {
   const file=join(dir,'update-settings.json');
   const receipt=join(dir,'update-result.json');
   let cfg={};
@@ -161,7 +167,14 @@ export function updater({dir=resolve(root,'..'),current=JSON.parse(readFileSync(
       if(!installed)fail('notInstalled');
       let zip;
       for(let attempt=0;attempt<3;attempt++){
-        try { zip=await fetchZip(target);break; }
+        try {
+          if(fetchZip===download && apply===launch && process.env.CAPSULE_RUN_ID) {
+            await confirmRelease(target);
+            const ticket=await stageRuntime({app,current:root,target});
+            if(ticket)return; // Only the persistent watcher can commit the candidate.
+          }
+          zip=await fetchZip(target);break;
+        }
         catch(e) {
           const reason=e.reason || (e.name==='TimeoutError'?'timeout':'network');
           if(attempt===2 || !['download','timeout','network','http'].includes(reason))throw e;
@@ -175,7 +188,7 @@ export function updater({dir=resolve(root,'..'),current=JSON.parse(readFileSync(
     } finally {busy=false;}
   }
   async function action(a) {
-    if(!a || busy)return;
+    if(!a || busy || state.install?.status==='updating')return;
     if(a.type==='dismiss') {
       if(state.update)cfg.dismissed=state.update.latestVersion;
       epoch++;state.update=state.checkResult=state.install=null;save();return;
