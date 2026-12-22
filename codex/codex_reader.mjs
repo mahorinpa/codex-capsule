@@ -219,8 +219,9 @@ function consume(s, row) {
         ? p.time_to_first_token_ms / 1000 : null;
       const output = Math.max(0, (t.write || 0) + (t.thinking || 0));
       const signature = t.id || t.startedAtMs;
-      if (kind !== 'turn_aborted' && output >= 64 && t.duration > 0 && !s.speedSamples.has(signature)) {
-        const nextTps = output / t.duration;
+      if (kind !== 'turn_aborted' && !s.speedSamples.has(signature)) {
+        // Null rates count towards completions, never towards a median.
+        const nextTps = output >= 64 && t.duration > 0 ? output / t.duration : null;
         const mode = getGlobalBaselineStore().observedTurns?.[s.id + ':' + t.startedAtMs] || s.speedMode;
         t.recordedMode = mode;
         s.speedSamples.set(signature, { tps: nextTps, at, model: s.model, mode });
@@ -290,23 +291,36 @@ function snapshot(s) {
   const currentEnd = t?.end;
   const currentMatches = !currentEnd || speedClass(rule, currentEnd, t.recordedMode || s.speedMode) === activeClass;
   const history = [...s.speedSamples.values()].filter(item => item.model === s.model &&
-    item.at !== currentEnd && speedClass(rule, item.at, item.mode) === activeClass);
-  const windows = items => Object.fromEntries(Object.entries({
-    '5m': 5, '30m': 30, '5h': 300, '24h': 1440, all: Infinity,
-  }).map(([id, minutes]) => [id, sampleValues(items.filter(item => nowMs - item.at <= minutes * 60000))]));
-  const windowSamples = windows(history);
+    speedClass(rule, item.at, item.mode) === activeClass);
+  // History rolls forward immediately. Compare against the window as it
+  // stood at turn start, even after a long tool run or a desktop restart.
+  const cutoff = t?.startedAtMs ?? nowMs;
+  const summarize = items => {
+    const completed = {}, prior = {};
+    for (const [key, minutes] of Object.entries({
+      '5m': 5, '30m': 30, '5h': 300, '24h': 1440, all: Infinity,
+    })) {
+      const span = minutes * 60000;
+      const recent = items.filter(item => item.at >= nowMs - span);
+      const rates = sampleValues(recent);
+      completed[key] = { completed:recent.length, samples:rates.length, tps:median(rates) };
+      const before = sampleValues(items.filter(item => item.at >= cutoff - span && item.at < cutoff));
+      prior[key] = { samples:before.length, tps:median(before) };
+    }
+    return { completed, prior };
+  };
+  const session = summarize(history);
   const baselineWindow = 'all';
-  const samples = windowSamples.all;
-  const baselineTps = median(samples);
+  const baselineTps = session.prior.all.tps;
   const globalItems = [];
   for (const profile of Object.values(store.profiles)) {
     if (profile.model !== s.model) continue;
     for (const item of profile.samples) {
-      if (item.thread === s.id && item.at === currentEnd) continue;
+      // Include the latest completion in the history list.
       if (speedClass(rules[item.thread], item.at, profile.mode) === activeClass) globalItems.push(item);
     }
   }
-  const globalWindowSamples = windows(globalItems);
+  const global = summarize(globalItems);
   const outputTokens = generation ? generation.output : 0;
   const enoughForClassification = currentMatches && currentTps !== null && baselineTps !== null &&
     outputTokens >= 64 && Number(generation.duration) >= 5;
@@ -331,17 +345,18 @@ function snapshot(s) {
     lastStepEpochMs: s.lastAt, turnMetrics, turnSpeed, generation, requestTimingAvailable: !!generation,
     speedStatus: {
       level: speedLevel, percent: speedPercent, baselineTps,
-      sustainedLow, sampleCount: samples.length,
+      sustainedLow, sampleCount: session.prior.all.samples,
       currentTps, currentMatches,
+      shortReply: t?.state === 'complete' && outputTokens < 64,
       manual: { thread: s.id, override, detected: s.liveTier || '', pinned: !!(locked && selected && locked !== selected), fast: activeClass === 'fast', canUndo: !!rule?.historyThrough,
         rev: rule?.rev || 0, count: s.speedSamples.size },
       model: s.model || '', mode: s.speedMode || '',
       basis: 'median-completed-turns', includesToolTime: true,
       baselineWindow,
-      baselines: Object.fromEntries(Object.entries(windowSamples).map(([key, values]) => [key, { tps: median(values), samples: values.length }])),
+      baselines: session.prior, history: session.completed,
       globalModel: s.model || '',
       globalMode: activeClass,
-      globalBaselines: Object.fromEntries(Object.entries(globalWindowSamples).map(([key, values]) => [key, { tps: median(values), samples: values.length }])),
+      globalBaselines: global.prior, globalHistory: global.completed,
     },
     conversationUsage: sum ? { requests: s.requests, uncached: sum.input - sum.cached,
       cacheRead: sum.cached, cacheWrite: sum.cacheWrite, output: sum.output, total: sum.input + sum.output } : null,

@@ -91,7 +91,7 @@ try {
       model:id===secondThread?'gpt-6.2-sol':'gpt-6.3-astra', contextLimits:{defaultWindow:id===secondThread?500000:272000,maxWindow:872000,percent:95},
       prefs: codexPrefs(), contextTokens: 82000, maxContextTokens: limit, cachedIn: 65000, uncachedIn: 17000,
       lastStepEpochMs: Date.now(), requestTimingAvailable: true, generation,
-      speedStatus:{manual:{...manual,thread:id},currentTps:62.2, baselines:{all:{samples:6,tps:62.2},'30m':{samples:2,tps:124.4},'5h':{samples:4,tps:77.3},'24h':{samples:5,tps:65.1}},
+      speedStatus:{history:{all:{completed:8,samples:7,tps:42.1}},globalHistory:{all:{completed:16,samples:15,tps:38.4}},manual:{...manual,thread:id},currentTps:62.2, baselines:{all:{samples:6,tps:62.2},'30m':{samples:2,tps:124.4},'5h':{samples:4,tps:77.3},'24h':{samples:5,tps:65.1}},
         globalBaselines:{all:{samples:13,tps:31.1}}},
       turnSpeed: {generation,hasActiveStep:false}, turn0Tokens: 35000, totalThinkingTokens: 2200,
       totalOutputTokens: 6400, cacheMissCount: 2,
@@ -181,6 +181,9 @@ try {
   const speedPill = independent.locator('.dk-pill');
   const speedPanel = independent.locator('.dk-pop');
   assert.match(await speedPill.innerText(),/100%/);
+  assert.match(await speedPanel.locator('[data-k=speedCounts]').textContent(), /8.*7/);
+  assert.match(await speedPanel.locator('[data-speed-window=all]').textContent(),/42.1 tok.s · 8/);
+  assert.match(await speedPanel.locator('[data-k=speedMedian]').textContent(),/62.2/);
   assert.equal(await speedPanel.locator('.dk-speed-close').count(),0);
   for (const [lang, expected, title, context] of [
     ['en-US','en','Relative speed (beta)','Compactions'],
@@ -194,6 +197,7 @@ try {
     await speedPill.hover();
     await speedPanel.waitFor({state:'visible'});
     assert.equal(await speedPanel.locator('[data-k=speedPercentTitle]').innerText(),title);
+    if(process.env.CAPSULE_SPEED_PREVIEW && expected==='zh-CN') await speedPanel.screenshot({path:process.env.CAPSULE_SPEED_PREVIEW});
     assert.equal(await speedPanel.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
     if (expected==='en') {
       assert.doesNotMatch(await speedPanel.innerText(),/\p{Script=Han}/u);
@@ -253,6 +257,7 @@ try {
   assert.equal(manual.override,false);
   await speedPanel.locator('[data-speed-scope=global]').click({timeout:2500});
   assert.match(await speedPill.innerText(),/200%/);
+  assert.match(await speedPanel.locator('[data-k=speedCounts]').textContent(), /16.*15/);
   await speedPanel.locator('[data-speed-scope=session]').click();
   await speedPanel.locator('[data-speed-window="30m"]').click();
   assert.match(await speedPill.innerText(),/50%/);

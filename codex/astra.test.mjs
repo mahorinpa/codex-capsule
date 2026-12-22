@@ -156,7 +156,8 @@ test('all-time median survives jumps, compaction, profile changes and over 256 t
   const again=await read(row(5312,'turn_context',{model:'gpt-6.3-astra'}),'');
   assert.equal(again.speedStatus.baselineWindow,'all');
   assert.deepEqual(again.speedStatus.baselines.all,{samples:260,tps:60});
-  assert.equal(again.speedStatus.baselines['24h'].samples,0);
+  assert.equal(again.speedStatus.history['24h'].samples,0);
+  assert.equal(again.speedStatus.baselines['24h'].samples,260);
 });
 test('manual mode separates future samples, reclassifies existing history and undoes it', async t=>{
   const {changeSpeedMode}=await import('./codex_reader.mjs');
@@ -232,4 +233,28 @@ test('automatic mode pins the running turn, survives reload and resumes after co
   assert.ok(restarted.changeSpeedMode(id,{thread:id,rev:2,action:'auto'}));
   assert.equal((await get('fast')).manual.override,false);
   assert.deepEqual((await get('fast')).baselines.all,v.baselines.all);
+});
+
+test('history includes first completion, short replies and no aborted turns, ratios use pre-turn data', async t=>{
+  const read=await setup(t,[start(0,'a'),record(1,'a',a,a),event(10,'task_complete',{turn_id:'a',duration_ms:10000})]);
+  const first=(await read()).speedStatus;
+  assert.deepEqual(first.history.all,{completed:1,samples:1,tps:100});
+  assert.deepEqual(first.globalHistory.all,first.history.all);
+  assert.equal(first.percent,null);
+  const tiny=usage(50,0,5);
+  const short=(await read(start(20,'b'),record(21,'b',tiny,tiny),event(23,'task_complete',{turn_id:'b',duration_ms:3000}), '')).speedStatus;
+  assert.equal(short.shortReply,true);
+  assert.deepEqual(short.history.all,{completed:2,samples:1,tps:100});
+  assert.equal(short.baselineTps,100);
+  assert.equal(short.percent,null);
+  const last=(await read(start(30,'c'),record(31,'c',b,b),event(500,'task_complete',{turn_id:'c',duration_ms:5000}), '')).speedStatus;
+  assert.deepEqual(last.history.all,{completed:3,samples:2,tps:80});
+  assert.deepEqual(last.baselines['5m'],{samples:1,tps:100});
+  assert.equal(last.history['5m'].completed,0);
+  assert.equal(last.percent,60);
+  const aborted=(await read(start(510,'d'),event(511,'turn_aborted',{turn_id:'d'}),'')).speedStatus;
+  assert.deepEqual(aborted.history.all,last.history.all);
+  const replay=await import('./codex_reader.mjs?history-replay');
+  const again=(await replay.readCodexSnapshot(id)).speedStatus;
+  assert.deepEqual(again.globalHistory.all,last.history.all);
 });

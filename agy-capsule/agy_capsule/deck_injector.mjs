@@ -1462,6 +1462,7 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
               <button type="button" class="dk-speed-scope" data-speed-scope="session" data-i18n="thisChat"></button>
               <button type="button" class="dk-speed-scope" data-speed-scope="global" data-i18n="allChats"></button>
             </div>
+            <div class="dk-speed-percent-note" data-k="speedCounts"></div>
             <div class="dk-speed-window-list">
             <button type="button" class="dk-speed-window" data-speed-window="all"><span data-i18n="allTime"></span><span class="dk-speed-window-value" data-speed-window-value="all"></span></button>
             <button type="button" class="dk-speed-window" data-speed-window="5m" aria-pressed="false"><span class="dk-speed-window-label" data-i18n="min5"></span><span class="dk-speed-window-value" data-speed-window-value="5m">—</span></button>
@@ -2288,10 +2289,12 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
       : status.failedRev ? labels.saveFailed : mode.pinned && !mode.override ? labels.nextTier : labels.correctTier;
     const scope = root._speedBaselineScope === 'global' ? 'global' : 'session';
     const windows = scope === 'global' ? status?.globalBaselines : status?.baselines;
+    const records = (scope === 'global' ? status?.globalHistory : status?.history) ?? windows;
     const selected = root._speedBaselineWindow;
+    const summary = records?.[selected];
     const baseline = windows?.[selected]?.tps;
     const current = status?.currentMatches === false ? null : (status?.currentTps ?? tps);
-    const ready = Number.isFinite(current) && current > 0 && baseline > 0;
+    const ready = !status?.shortReply && Number.isFinite(current) && current > 0 && baseline > 0;
     const ratio = ready ? current / baseline : null;
     const level = !ready ? 'pending' : ratio >= .8 ? 'normal' : ratio >= .5 ? 'slow' : 'low';
     const percent = ready ? Math.round(ratio * 100) + '%' : '—';
@@ -2304,20 +2307,22 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
     };
     put('speedPercentPill', ready ? labels.speedPercentLabel.replace('{n}', percent) : labels.waitingSpeed);
     put('speedModel', model || labels.currentModelName);
-    put('speedPercentMain', ready ? label + ' · ' + percent : (baseline > 0 ? labels.waitingOutput : labels.noMedian));
+    put('speedPercentMain', ready ? label + ' · ' + percent : status?.shortReply ? labels.shortReply : baseline > 0 ? labels.waitingOutput : summary?.samples ? labels.nextTurnReady : labels.noMedian);
     put('speedNow', rate(current));
+    put('speedCounts', labels.speedCounts.replace('{total}',summary?.completed ?? summary?.samples ?? 0).replace('{valid}',summary?.samples ?? 0));
     put('speedMedian', rate(baseline));
     const sustained = level === 'low' && d.generation?.duration >= 30 && d.generation?.output >= 300;
-    put('speedPercentNote', sustained ? labels.speedPercentSustained : labels.timeHint);
+    put('speedPercentNote', status?.shortReply ? labels.shortHint : sustained ? labels.speedPercentSustained : labels.timeHint);
     for (const node of speedPercentGroup.querySelectorAll('.dk-pill,.dk-pop')) node.dataset.state = level;
     for (const button of speedPercentGroup.querySelectorAll('[data-speed-scope]')) {
       button.setAttribute('aria-pressed', String(button.dataset.speedScope === scope));
     }
     for (const button of speedPercentGroup.querySelectorAll('[data-speed-window]')) {
       const key = button.dataset.speedWindow;
-      const item = windows?.[key];
+      const item = records?.[key];
       button.setAttribute('aria-pressed', String(key === selected));
-      const value = item?.samples ? item.tps.toFixed(1) + ' tok/s · ' + item.samples + ' ' + (root.dataset.language === 'en' && item.samples === 1 ? 'turn' : labels.sampleUnit) : labels.noSamples;
+      const total = item?.completed ?? item?.samples;
+      const value = total ? rate(item.tps) + ' · ' + total + ' ' + (root.dataset.language === 'en' && total === 1 ? 'turn' : labels.sampleUnit) : labels.noSamples;
       const node = button.querySelector('[data-speed-window-value]');
       if (node.textContent !== value) node.textContent = value;
     }
