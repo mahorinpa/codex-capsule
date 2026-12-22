@@ -1,0 +1,46 @@
+name: Publish Codex Capsule v0.4.0
+on:
+  push:
+    branches: [release/v0.4.0]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4a316ed7c9d153bb54233a066ebe5b44d9d437b6
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check and package
+        run: |
+          test "$(git rev-parse HEAD)" = "4a316ed7c9d153bb54233a066ebe5b44d9d437b6"
+          npm run check
+          npm test
+          python3 tools/package_release.py dist
+          cd dist
+          sha256sum --check *.sha256
+          unzip -t runtime.zip
+          unzip -t codex-capsule-0.4.0-windows-x64.zip
+      - name: Publish verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'EOF'
+          ### 轻量热更新与自动回滚
+          - 兼容更新优先下载最多 5 个变更文件。变更多或单文件下载不可用时，改用轻量运行包。
+          - 后台逐个校验文件，确认胶囊已嵌入输入框后才启用新版。试运行失败会恢复上一版。
+          - 保留速度历史和偏好设置，无需重启正在使用的 Codex。
+
+          ### 如何升级
+          从 v0.3.9 至 v0.3.12，可在主胶囊中检查更新并点击「更新」。首次升级至 v0.4.0 使用完整安装包，后续兼容版本才启用增量更新。
+
+          手动安装请选择 **codex-capsule-0.4.0-windows-x64.zip**，校验同名 SHA256 后完整解压，运行 Install.cmd。runtime.zip 和 manifest.json 供内置更新器使用。
+          EOF
+          gh release create v0.4.0 dist/* --draft --target 4a316ed7c9d153bb54233a066ebe5b44d9d437b6 --title 'Codex Capsule v0.4.0 · 轻量热更新与自动回滚' --notes-file notes.md
+          test "$(gh release view v0.4.0 --json assets --jq '.assets | length')" = 6
+          gh release edit v0.4.0 --draft=false --latest
