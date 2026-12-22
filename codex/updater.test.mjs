@@ -171,3 +171,22 @@ test('older Node uses system curl for a proxy, with no silent direct connection'
     node:async()=>assert.fail('direct'),curl:async()=>new Response('ok')});
   assert.equal(await (await request(rawUrl)).text(),'ok');
 });
+
+test('all three release metadata sources refresh without modifying signed assets or tag paths',async()=>{
+  const calls=[];
+  const request=transport({route:async()=>'',node:async(url,opts)=>{
+    calls.push([url,new Headers(opts.headers)]);return new Response('ok');
+  }});
+  const urls=['https://api.github.com/repos/mahorinpa/codex-capsule/releases/latest',
+    'https://github.com/mahorinpa/codex-capsule/releases.atom',
+    'https://github.com/mahorinpa/codex-capsule/releases/latest',
+    rawUrl,'https://release-assets.githubusercontent.com/a?sig=AB%2F%20%2B'];
+  for(const u of urls)await request(u,{headers:{Accept:'application/atom+xml'}});
+  for(const [i,[url,h]] of calls.entries()){
+    assert.equal(h.get('Accept'),'application/atom+xml');
+    if(i<3){
+      assert.equal(h.get('Cache-Control'),'no-cache');
+      assert.match(new URL(url).searchParams.get('capsule'),/^\d+$/);
+    }else assert.equal(url,urls[i]);
+  }
+});

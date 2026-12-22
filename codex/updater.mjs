@@ -22,8 +22,7 @@ export function newer(a,b) {
   return delta.find(n=>n!==0)>0;
 }
 export async function latest(request=updateFetch) {
-  const suffix=request===updateFetch?'?capsule='+Date.now():'';
-  const res=await request(releases+'/latest'+suffix,{redirect:'manual',signal:AbortSignal.timeout(15000)});
+  const res=await request(releases+'/latest',{redirect:'manual',signal:AbortSignal.timeout(15000)});
   const url=res.headers.get('location') || '';
   await res.body?.cancel();
   const tag=url.slice((releases+'/tag/v').length);

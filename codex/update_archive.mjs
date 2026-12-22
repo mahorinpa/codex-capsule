@@ -121,6 +121,16 @@ export function transport({route=proxyFor,node=nodeGet,curl=curlGet,supportsProx
     if(u.protocol!=='https:'||u.username||u.password||u.port||
        ![...allowedHosts,'api.github.com','raw.githubusercontent.com'].includes(u.hostname))throw new UpdateError('redirect');
     const signal=options.signal??AbortSignal.timeout(30000);
+    // Only mutable release metadata should bypass intermediary caches.
+    // Leave pinned source URLs and signed asset redirects byte-for-byte intact.
+    if ((u.hostname==='api.github.com' && u.pathname.endsWith('/releases/latest')) ||
+        (u.hostname==='github.com' && /\/releases(?:\.atom|\/latest)$/.test(u.pathname))) {
+      u.searchParams.set('capsule',String(Date.now()));
+      url=u.href;
+      const headers=new Headers(options.headers);
+      headers.set('Cache-Control','no-cache');
+      options={...options,headers};
+    }
     const proxy=await route(url);
     const methods=proxy&&(!supportsProxy||proxy.startsWith('socks'))?[curl]:[node,curl];
     const limit=options.maxBytes??4*1024*1024;
