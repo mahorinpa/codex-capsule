@@ -1,0 +1,46 @@
+name: Publish Codex Capsule v0.4.1
+on:
+  push:
+    branches: [release/v0.4.1]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d2030986c90bc44789e4641f9e281d0755611e7a
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check and package
+        run: |
+          test "$(git rev-parse HEAD)" = "d2030986c90bc44789e4641f9e281d0755611e7a"
+          npm run check
+          npm test
+          python3 tools/package_release.py dist
+          cd dist
+          sha256sum --check *.sha256
+          unzip -t runtime.zip
+          unzip -t codex-capsule-0.4.1-windows-x64.zip
+      - name: Publish verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'EOF'
+          ### 速度历史与百分比
+          - 第一轮结束即显示历史中位数与完成轮数。选择本会话或全 Codex 查看对应模型和速度档位的数据。
+          - 速度百分比使用本轮开始前的历史中位数。长任务不会因时间窗口滚动而失去原有基准。
+          - 输出不足 64 个 token 的短回复计入完成轮数，不参与中位数或百分比计算。中止的轮次不计入。
+
+          ### 如何升级
+          v0.4.0 可在胶囊内检查更新，兼容时只下载 4 个变更文件。v0.3.x 使用完整包升级。无需重启 Codex。
+
+          手动安装请选择 **codex-capsule-0.4.1-windows-x64.zip**，校验同名 SHA256 后完整解压，运行 Install.cmd。runtime.zip 和 manifest.json 供内置更新器使用。
+          EOF
+          gh release create v0.4.1 dist/* --draft --target d2030986c90bc44789e4641f9e281d0755611e7a --title 'Codex Capsule v0.4.1 · 速度历史与轮次统计修正' --notes-file notes.md
+          test "$(gh release view v0.4.1 --json assets --jq '.assets | length')" = 6
+          gh release edit v0.4.1 --draft=false --latest
