@@ -1,0 +1,45 @@
+name: Publish Codex Capsule v0.4.2
+on:
+  push:
+    branches: [release/v0.4.2]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f3383ecb4a7c29f21a19351de323ba044f0cf6d3
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check and package
+        run: |
+          test "$(git rev-parse HEAD)" = "f3383ecb4a7c29f21a19351de323ba044f0cf6d3"
+          npm run check
+          npm test
+          python3 tools/package_release.py dist
+          cd dist
+          sha256sum --check *.sha256
+          unzip -t runtime.zip
+          unzip -t codex-capsule-0.4.2-windows-x64.zip
+      - name: Publish verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'EOF'
+          ### 更新内容
+          - 更新器读取代理环境变量、NO_PROXY 和 Windows 系统代理，不修改系统设置。
+          - 首选下载方式连接失败、返回服务器错误或传输中断时，自动尝试系统 curl。保留域名限制、SHA256 校验和运行包回退。
+          - 安装前重新查询最新版本，减少代理缓存旧跳转导致的版本冲突。
+          ### 如何升级
+          在主胶囊内检查更新并点击「更新」。自动代理适配从新版运行后生效。旧版如遇下载问题，可使用下方 Windows 安装包覆盖安装。
+
+          手动安装请选择 **codex-capsule-0.4.2-windows-x64.zip**，校验同名 SHA256 后完整解压，运行 Install.cmd。runtime.zip 和 manifest.json 供内置更新器使用。
+          EOF
+          gh release create v0.4.2 dist/* --draft --target f3383ecb4a7c29f21a19351de323ba044f0cf6d3 --title 'Codex Capsule v0.4.2 · 自动识别代理与备用下载' --notes-file notes.md
+          test "$(gh release view v0.4.2 --json assets --jq '.assets | length')" = 6
+          gh release edit v0.4.2 --draft=false --latest
