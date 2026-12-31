@@ -1,0 +1,47 @@
+name: Publish Codex Capsule v0.5.0
+on:
+  push:
+    branches: [release/v0.5.0]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9a0a9c4b9a291d1366c936bdbaa6ab33fb80c585
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check and package
+        run: |
+          test "$(git rev-parse HEAD)" = "9a0a9c4b9a291d1366c936bdbaa6ab33fb80c585"
+          npm run check
+          npm test
+          python3 tools/package_release.py dist
+          cd dist
+          sha256sum --check *.sha256
+          unzip -t runtime.zip
+          unzip -t codex-capsule-0.5.0-windows-x64.zip
+      - name: Publish verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'EOF'
+          ### 账号与速度统计
+          - 每个模型的普通和 1.5 倍速档位分别记忆范围，默认使用本账号、全 Codex、全历史。
+          - 可同时切换账号范围与会话范围。tok/s 与百分比共用相对速度颜色。
+          - 使用本机 auth.json 中的账号标识生成加盐摘要。无法确认归属的旧轮次保留在本机全部历史中。首次迁移保留原文件备份。
+
+          ### 启动与升级
+          - 改善慢启动识别，保留用户输入保护，未确认挂载时有限重试。
+          - 本版涉及 Windows 后台组件，胶囊内更新会使用完整安装包。更新前请保留当前 Codex 窗口。
+
+          手动安装请选择 **codex-capsule-0.5.0-windows-x64.zip**，校验同名 SHA256 后完整解压，运行 Install.cmd。runtime.zip 和 manifest.json 供内置更新器使用。
+          EOF
+          gh release create v0.5.0 dist/* --draft --target 9a0a9c4b9a291d1366c936bdbaa6ab33fb80c585 --title 'Codex Capsule v0.5.0 · 分账号速度统计与启动修复' --notes-file notes.md
+          test "$(gh release view v0.5.0 --json assets --jq '.assets | length')" = 6
+          gh release edit v0.5.0 --draft=false --latest
