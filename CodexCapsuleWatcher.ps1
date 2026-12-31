@@ -125,21 +125,25 @@ try {
     if (!$tracked -and ([DateTime]::UtcNow - $lastDiscovery).TotalMilliseconds -ge 300) {
       $lastDiscovery = [DateTime]::UtcNow
       try {
-        if (!$executable -or !(Test-Path -LiteralPath $executable -PathType Leaf) -or
-            ([DateTime]::UtcNow - $packageChecked).TotalSeconds -ge 60) {
+        $desktopProcesses = @(Get-Process -Name ChatGPT -ErrorAction SilentlyContinue)
+        if ($desktopProcesses.Count -and (!$executable -or !(Test-Path -LiteralPath $executable -PathType Leaf) -or
+            ([DateTime]::UtcNow - $packageChecked).TotalSeconds -ge 60 -or
+            ($desktopProcesses.Path -notcontains $executable -and ([DateTime]::UtcNow - $packageChecked).TotalSeconds -ge 2))) {
           $install = Get-AppxPackage -Name OpenAI.Codex -ErrorAction Stop |
             Where-Object PackageFamilyName -eq 'OpenAI.Codex_2p2nqsd0c76g0' | Select-Object -First 1
           $executable = if ($install) { Join-Path $install.InstallLocation 'app\ChatGPT.exe' } else { '' }
           $packageChecked = [DateTime]::UtcNow
         }
         $roots = @()
-        if ($executable -and (Get-Process -Name ChatGPT -ErrorAction SilentlyContinue)) {
+        if ($executable -and $desktopProcesses.Count) {
           $roots = @(Get-CapsuleRoots $executable $desktop)
         }
         if ($roots.Count) {
           $tracked = $roots[0]
           $age = Get-CapsuleAge $tracked
-          $decision = Get-CapsuleLaunchDecision $tracked.Kind $roots.Count $age ($tracked.Born -lt $watchStarted) ($AutoEmbed -and !$Once) (([DateTime]::UtcNow - $lastRestart).TotalSeconds -lt 10) (Test-Path -LiteralPath $pauseFile)
+          $mountRetries = 0
+          $idle = if ($AutoEmbed -and !$Once) { [CodexCapsule.ColdStart]::IdleMilliseconds() } else { -1 }
+          $decision = Get-CapsuleLaunchDecision $tracked.Kind $roots.Count $age ($tracked.Born -lt $watchStarted) ($AutoEmbed -and !$Once) (([DateTime]::UtcNow - $lastRestart).TotalSeconds -lt 10) (Test-Path -LiteralPath $pauseFile) $idle
           if (!$Once) { Write-WatcherLog ("Launch pid={0} kind={1} ageMs={2:N0} decision={3}" -f $tracked.Process.Id,$tracked.Kind,$age,$decision) }
           if ($decision -eq 'Restart') {
             $result = Restart-ColdCodex $tracked $executable $desktop $pauseFile
@@ -186,6 +190,10 @@ try {
           }
           $launchReported = $true
           $lastRestart = [DateTime]::MinValue
+        } elseif (!$trial -and $mountRetries -lt 2 -and ([DateTime]::UtcNow-$lastPollStarted).TotalSeconds -gt 60) {
+          $mountRetries++
+          Write-WatcherLog "Retry unverified capsule sidecar ($mountRetries/2)"
+          Stop-CapsuleChild
         }
       }
     } else { Stop-CapsuleChild; $launchReported = $false }

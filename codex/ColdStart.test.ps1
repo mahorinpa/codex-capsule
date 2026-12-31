@@ -39,7 +39,13 @@ foreach ($check in $checks) {
   $actual = Get-CapsuleLaunchDecision @params
   if ($actual -ne $check[7]) { throw "Decision $actual instead of $($check[7])" }
 }
+foreach ($age in @(3602,4080,4244,4908)) {
+  if ((Get-CapsuleLaunchDecision Plain 1 $age $false $true $false $false 9000) -ne 'Restart') { throw 'Slow discovery missed' }
+  if ((Get-CapsuleLaunchDecision Plain 1 $age $false $true $false $false 500) -ne 'Existing') { throw 'User input ignored' }
+}
+if ((Get-CapsuleLaunchDecision Plain 1 9000 $false $true $false $false 10000) -ne 'Existing') { throw 'Old process' }
 Add-Type -Path "$PSScriptRoot\ColdStart.cs"
+if ([CodexCapsule.ColdStart]::IdleMilliseconds() -lt 0) { throw 'Idle clock unavailable' }
 foreach($file in (Get-ChildItem -LiteralPath (Split-Path -Parent $PSScriptRoot) -Filter '*.ps1')) {
   $parseErrors=$null
   $null=[System.Management.Automation.Language.Parser]::ParseFile($file.FullName,[ref]$null,[ref]$parseErrors)

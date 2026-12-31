@@ -1,7 +1,8 @@
 import { readdir, open, stat } from 'node:fs/promises';
 import { join, basename } from 'node:path';
 import { homedir } from 'node:os';
-import { mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { createHmac, randomBytes } from 'node:crypto';
+import { statSync, copyFileSync, constants, mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { quotaGroups } from './codex_limits.mjs';
 
 export const sessionsRootFor = () => join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'sessions');
@@ -18,23 +19,63 @@ function speedStorePath() {
 }
 let globalBaselineStore;
 let dirty = false;
+let revision = 0;
+const runningSince = Date.now();
+const blocked = new WeakSet();
+let accountCache;
+// Only the account identifier is used. Never retain auth data in a snapshot.
+function localAccount(store) {
+  const path=join(process.env.CODEX_HOME || join(homedir(),'.codex'),'auth.json');
+  try {
+    const info=statSync(path);
+    const marker=[path,info.ino,info.mtimeMs,info.ctimeMs,info.size].join('|');
+    if(accountCache?.marker===marker && accountCache.store===store)return accountCache;
+    const id=JSON.parse(readFileSync(path,'utf8')).tokens?.account_id;
+    if(typeof id!=='string'||!id.trim())return null;
+    if(!store.accountSalt){store.accountSalt=randomBytes(32).toString('hex');dirty=true;}
+    const key=createHmac('sha256',store.accountSalt).update(id.trim()).digest('hex');
+    return accountCache={store,marker,key,since:info.mtimeMs};
+  } catch {return null;}
+}
+function pinAccount(s,t) {
+  const store=getGlobalBaselineStore();
+  const k=s.id+':'+t.startedAtMs;
+  if(store.turnAccounts?.[k])return store.turnAccounts[k];
+  // A replayed completion cannot be attributed to the currently signed-in user.
+  if(!s.account || s.account.since>t.startedAtMs ||
+      (t.startedAtMs<runningSince && t.state!=='running'))return '';
+  (store.turnAccounts ||= {})[k]=s.account.key;
+  dirty=true;
+  return s.account.key;
+}
 const globalIndexes = new WeakMap();
 function getGlobalBaselineStore() {
   const path = speedStorePath();
   if (globalBaselineStore && globalBaselinePath === path) return globalBaselineStore;
   globalBaselinePath = path;
-  try { globalBaselineStore = JSON.parse(readFileSync(globalBaselinePath, 'utf8')); } catch { globalBaselineStore = null; }
+  let damaged=false;
+  try { globalBaselineStore = JSON.parse(readFileSync(globalBaselinePath, 'utf8')); }
+  catch(e) { globalBaselineStore = null; damaged=e.code!=='ENOENT'; }
   if (!globalBaselineStore || typeof globalBaselineStore !== 'object' || !globalBaselineStore.profiles) {
-    globalBaselineStore = { version: 1, profiles: {} };
+    damaged ||= globalBaselineStore!==null;
+    globalBaselineStore = { version: 2, profiles: {} };
+    if(damaged)blocked.add(globalBaselineStore);
   }
   return globalBaselineStore;
 }
 function saveGlobalBaselineStore() {
   try {
     mkdirSync(join(globalBaselinePath, '..'), { recursive: true });
+    if(blocked.has(globalBaselineStore))return false;
+    if(globalBaselineStore.version===1){
+      try{copyFileSync(globalBaselinePath,globalBaselinePath+'.pre-050',constants.COPYFILE_EXCL);}
+      catch(e){if(e.code!=='EEXIST')throw e;}
+      globalBaselineStore.version=2;
+    }
     const temp = globalBaselinePath + '.' + process.pid + '.tmp';
     writeFileSync(temp, JSON.stringify(globalBaselineStore), 'utf8');
     renameSync(temp, globalBaselinePath);
+    revision++;
     return true;
   } catch { return false; }
 }
@@ -78,12 +119,14 @@ function recordGlobalSpeedSample(s, tps, at) {
   // Match old records by model, original tier, timestamp and measured speed.
   const legacy = at + ':' + tps + ':';
   const id = legacy + s.id;
-  if (index.has(id)) return;
+  if (index.has(id)) return index.get(id).account || '';
   const sample = index.get(legacy) || { tps, at };
   if (!index.delete(legacy)) profile.samples.push(sample);
   sample.thread = s.id;
+  if(s.account)sample.account=s.account;
   index.set(id, sample);
   dirty = true;
+  return sample.account || '';
 }
 
 // Use completion time so a change includes an in-flight turn. Keep raw samples intact.
@@ -224,8 +267,8 @@ function consume(s, row) {
         const nextTps = output >= 64 && t.duration > 0 ? output / t.duration : null;
         const mode = getGlobalBaselineStore().observedTurns?.[s.id + ':' + t.startedAtMs] || s.speedMode;
         t.recordedMode = mode;
-        s.speedSamples.set(signature, { tps: nextTps, at, model: s.model, mode });
-        recordGlobalSpeedSample({id:s.id, model:s.model, speedMode:mode}, nextTps, at);
+        t.account=recordGlobalSpeedSample({id:s.id, model:s.model, speedMode:mode,account:pinAccount(s,t)}, nextTps, at);
+        s.speedSamples.set(signature, { tps: nextTps, at, model: s.model, mode, account:t.account });
       }
       break;
     }
@@ -321,6 +364,9 @@ function snapshot(s) {
     }
   }
   const global = summarize(globalItems);
+  const mine=item=>!!s.account && item.account===s.account.key;
+  const accountSession=summarize(history.filter(mine));
+  const accountGlobal=summarize(globalItems.filter(mine));
   const outputTokens = generation ? generation.output : 0;
   const enoughForClassification = currentMatches && currentTps !== null && baselineTps !== null &&
     outputTokens >= 64 && Number(generation.duration) >= 5;
@@ -347,6 +393,8 @@ function snapshot(s) {
       level: speedLevel, percent: speedPercent, baselineTps,
       sustainedLow, sampleCount: session.prior.all.samples,
       currentTps, currentMatches,
+      accountKnown:!!s.account, accountMatches:!!t && mine(t),
+      accountSession, accountGlobal,
       shortReply: t?.state === 'complete' && outputTokens < 64,
       manual: { thread: s.id, override, detected: s.liveTier || '', pinned: !!(locked && selected && locked !== selected), fast: activeClass === 'fast', canUndo: !!rule?.historyThrough,
         rev: rule?.rev || 0, count: s.speedSamples.size },
@@ -430,6 +478,9 @@ async function load(root, id, key, tier) {
       (info.size === entry.size && info.mtimeMs !== entry.mtimeMs)) {
     entry = { path, ino: info.ino, offset: 0, state: initialState(id) };
   }
+  const account=localAccount(getGlobalBaselineStore());
+  if(entry.state.account?.key!==account?.key || entry.revision!==revision) entry.snapshot=null;
+  entry.state.account=account;
   if (info.size !== entry.size) {
     await scan(path, info.size, entry);
     entry.size = info.size;
@@ -438,6 +489,11 @@ async function load(root, id, key, tier) {
     entry.snapshot = null;
   }
   const state = entry.state;
+  if(!state.mismatch && state.turn?.state==='running'){
+    const key=pinAccount(state,state.turn);
+    if(state.turn.account!==key)entry.snapshot=null;
+    state.turn.account=key;
+  }
   if (tier !== undefined && !state.mismatch) {
     const live = ['normal','fast'].includes(tier) ? tier : '';
     if (state.liveTier !== live) entry.snapshot = null;
@@ -455,6 +511,7 @@ async function load(root, id, key, tier) {
   if (!entry.snapshot || Date.now() - entry.sampledAt >= 10000) {
     entry.snapshot = snapshot(entry.state);
     entry.sampledAt = Date.now();
+    entry.revision=revision;
   }
   sessions.delete(key);
   if (sessions.size >= 16) sessions.delete(sessions.keys().next().value);

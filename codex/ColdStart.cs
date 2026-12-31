@@ -18,6 +18,16 @@ namespace CodexCapsule {
         [DllImport("rstrtmgr.dll")]
         static extern int RmEndSession(uint handle);
 
+        [StructLayout(LayoutKind.Sequential)]
+        struct LastInput { public uint Size, Tick; }
+        [DllImport("user32.dll")]
+        static extern bool GetLastInputInfo(ref LastInput input);
+        public static double IdleMilliseconds() {
+            var input = new LastInput { Size = (uint)Marshal.SizeOf(typeof(LastInput)) };
+            if (!GetLastInputInfo(ref input)) return -1;
+            return unchecked((uint)Environment.TickCount - input.Tick);
+        }
+
         // Register a single process identity, never a file or a process tree.
         public static int RequestExit(Process process) {
             var instance = new Instance { Pid=process.Id, Created=process.StartTime.ToFileTimeUtc() };

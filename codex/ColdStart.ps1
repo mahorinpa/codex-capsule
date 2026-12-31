@@ -20,10 +20,10 @@ function Get-CapsuleLaunchKind {
 
 function Get-CapsuleLaunchDecision {
   param([string]$Kind, [int]$Roots, [double]$AgeMs, [bool]$PredatesWatcher, [bool]$Enabled,
-        [bool]$CoolingDown, [bool]$Paused)
+        [bool]$CoolingDown, [bool]$Paused, [double]$IdleMs = -1)
   if ($Kind -eq 'Debug') { return 'Attach' }
   if ($Kind -ne 'Plain' -or !$Enabled) { return 'Ignore' }
-  if ($PredatesWatcher -or $AgeMs -lt 0 -or $AgeMs -gt 3500) { return 'Existing' }
+  if ($PredatesWatcher -or $AgeMs -lt 0 -or $AgeMs -gt 8000 -or ($AgeMs -gt 3500 -and $IdleMs -lt $AgeMs)) { return 'Existing' }
   if ($Roots -ne 1 -or $Paused -or $CoolingDown) { return 'Protected' }
   return 'Restart'
 }
@@ -50,8 +50,9 @@ function Get-CapsuleAge($Instance) {
 function Restart-ColdCodex {
   param($Instance, [string]$Executable, [string]$Desktop, [string]$PauseFile)
   $p = $Instance.Process
-  # Only a cold launch identified within 3.5s enters here. A slow package can
+  # Slow discovery is accepted only if there was no input since launch. A slow package can
   # take longer to show its first window. Never call RM while it is headless.
+  $initialAge = Get-CapsuleAge $Instance
   $firstWindow = [Diagnostics.Stopwatch]::StartNew()
   while (!$p.HasExited -and $firstWindow.ElapsedMilliseconds -lt 12000) {
     $p.Refresh()
@@ -70,6 +71,9 @@ function Restart-ColdCodex {
       (Test-Path -LiteralPath $PauseFile) -or !(Test-Path -LiteralPath $Executable -PathType Leaf)) { return 'Protected' }
   $launch = @('--remote-debugging-address=127.0.0.1','--remote-debugging-port=0')
   if ($Desktop) { $launch += '--user-data-dir="' + $Desktop + '"' }
+  $age = Get-CapsuleAge $Instance
+  if (($initialAge -gt 3500 -or $age -gt 3500) -and
+      [CodexCapsule.ColdStart]::IdleMilliseconds() -lt $age) { return 'Protected' }
   $status = [CodexCapsule.ColdStart]::RequestExit($p)
   if ($status -ne 0) { return "Declined code=$status" }
   if (!$p.WaitForExit(1800)) { return "Declined code=$status" }

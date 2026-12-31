@@ -91,7 +91,10 @@ try {
       model:id===secondThread?'gpt-6.2-sol':'gpt-6.3-astra', contextLimits:{defaultWindow:id===secondThread?500000:272000,maxWindow:872000,percent:95},
       prefs: codexPrefs(), contextTokens: 82000, maxContextTokens: limit, cachedIn: 65000, uncachedIn: 17000,
       lastStepEpochMs: Date.now(), requestTimingAvailable: true, generation,
-      speedStatus:{history:{all:{completed:8,samples:7,tps:42.1}},globalHistory:{all:{completed:16,samples:15,tps:38.4}},manual:{...manual,thread:id},currentTps:62.2, baselines:{all:{samples:6,tps:62.2},'30m':{samples:2,tps:124.4},'5h':{samples:4,tps:77.3},'24h':{samples:5,tps:65.1}},
+      speedStatus:{accountKnown:true,accountMatches:true,
+        accountGlobal:{prior:{all:{samples:6,tps:62.2}},completed:{all:{completed:8,samples:7,tps:42.1}}},
+        accountSession:{prior:{all:{samples:2,tps:155.5}},completed:{all:{completed:3,samples:3,tps:120}}},
+        history:{all:{completed:8,samples:7,tps:42.1}},globalHistory:{all:{completed:16,samples:15,tps:38.4}},manual:{...manual,thread:id},currentTps:62.2, baselines:{all:{samples:6,tps:62.2},'30m':{samples:2,tps:124.4},'5h':{samples:4,tps:77.3},'24h':{samples:5,tps:65.1}},
         globalBaselines:{all:{samples:13,tps:31.1}}},
       turnSpeed: {generation,hasActiveStep:false}, turn0Tokens: 35000, totalThinkingTokens: 2200,
       totalOutputTokens: 6400, cacheMissCount: 2,
@@ -255,6 +258,20 @@ try {
   await injector.tick();
   assert.equal(manual.fast,true);
   assert.equal(manual.override,false);
+  const tok=host.locator('[data-el=pillSpeed]');
+  const pressed=async key=>assert.equal(await speedPanel.locator(key).getAttribute('aria-pressed'),'true');
+  await pressed('[data-speed-scope=global]');
+  await pressed('[data-speed-account=current]');
+  await speedPanel.locator('[data-speed-scope=session]').click();
+  assert.match(await speedPill.innerText(),/40%/);
+  assert.equal(await tok.getAttribute('data-tier'),'red');
+  await setTier(null);
+  await pressed('[data-speed-scope=global]');
+  await setTier('fast');
+  await pressed('[data-speed-scope=session]');
+  await speedPanel.locator('[data-speed-account=machine]').click();
+  assert.match(await speedPill.innerText(),/100%/);
+  assert.equal(await tok.getAttribute('data-tier'),'green');
   await speedPanel.locator('[data-speed-scope=global]').click({timeout:2500});
   assert.match(await speedPill.innerText(),/200%/);
   assert.match(await speedPanel.locator('[data-k=speedCounts]').textContent(), /16.*15/);
@@ -274,6 +291,7 @@ try {
   assert.equal(await switcher.innerText(),'开');
   await switcher.click();
   assert.equal(await speedPill.isVisible(),false);
+  assert.equal(await tok.getAttribute('data-tier'),'yellow');
   await switcher.click();
   assert.equal(await speedPill.isVisible(),true);
   await page.keyboard.press('Escape');

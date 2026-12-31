@@ -1459,6 +1459,8 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
           </div>
           <div class="dk-speed-section">
             <div class="dk-speed-scope-list">
+              <button type="button" class="dk-speed-scope" data-speed-account="current" data-i18n="thisAccount"></button>
+              <button type="button" class="dk-speed-scope" data-speed-account="machine" data-i18n="allAccounts"></button>
               <button type="button" class="dk-speed-scope" data-speed-scope="session" data-i18n="thisChat"></button>
               <button type="button" class="dk-speed-scope" data-speed-scope="global" data-i18n="allChats"></button>
             </div>
@@ -1793,8 +1795,13 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
     const readPref = key => { try { return localStorage.getItem('codex-capsule-speed-' + key); } catch { return null; } };
     const storePref = (key, value) => { try { localStorage.setItem('codex-capsule-speed-' + key, value); } catch {} };
     root._speedPercentEnabled = !['0','false'].includes(readPref('percent'));
-    root._speedBaselineWindow = readPref('period-v2') || 'all';
-    root._speedBaselineScope = readPref('scope-v2') || 'session';
+    root._speedProfile = key => {
+      if (root._speedKey === key) return;
+      root._speedKey = key;
+      root._speedBaselineWindow = readPref('period-v3-'+key) || 'all';
+      root._speedBaselineScope = readPref('scope-v3-'+key) || 'global';
+      root._speedAccount = readPref('account-v3-'+key) || 'current';
+    };
     root.querySelector('[data-el="speedPercentToggle"]').addEventListener('click', event => {
       event.stopPropagation();
       root._speedPercentEnabled = !root._speedPercentEnabled;
@@ -1813,14 +1820,17 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
         root._renderSpeed();
         return;
       }
-      const button = e.target.closest('[data-speed-window],[data-speed-scope]');
+      const button = e.target.closest('[data-speed-window],[data-speed-scope],[data-speed-account]');
       if (!button) return;
       if (button.dataset.speedWindow) {
         root._speedBaselineWindow = button.dataset.speedWindow;
-        storePref('period-v2', root._speedBaselineWindow);
+        storePref('period-v3-'+root._speedKey, root._speedBaselineWindow);
+      } else if (button.dataset.speedAccount) {
+        root._speedAccount = button.dataset.speedAccount;
+        storePref('account-v3-'+root._speedKey, root._speedAccount);
       } else {
         root._speedBaselineScope = button.dataset.speedScope;
-        storePref('scope-v2', root._speedBaselineScope);
+        storePref('scope-v3-'+root._speedKey, root._speedBaselineScope);
       }
       root._renderSpeed?.();
     });
@@ -2287,16 +2297,23 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
     const help = speedPercentGroup.querySelector('.dk-fast-help');
     help.textContent = !mode ? labels.firstMessage : root._speedCommand ? labels.updatingStats
       : status.failedRev ? labels.saveFailed : mode.pinned && !mode.override ? labels.nextTier : labels.correctTier;
-    const scope = root._speedBaselineScope === 'global' ? 'global' : 'session';
-    const windows = scope === 'global' ? status?.globalBaselines : status?.baselines;
-    const records = (scope === 'global' ? status?.globalHistory : status?.history) ?? windows;
+    root._speedProfile((status?.model || d.model || 'unknown') + ':' + (mode?.fast ? 'fast' : 'normal'));
+    const scope = root._speedBaselineScope === 'session' ? 'session' : 'global';
+    const mine = root._speedAccount !== 'machine';
+    const account = scope === 'global' ? status?.accountGlobal : status?.accountSession;
+    const windows = mine ? account?.prior : scope === 'global' ? status?.globalBaselines : status?.baselines;
+    const records = mine ? account?.completed : (scope === 'global' ? status?.globalHistory : status?.history) ?? windows;
+    for (const button of speedPercentGroup.querySelectorAll('[data-speed-account]')) {
+      button.setAttribute('aria-pressed',String(button.dataset.speedAccount === (mine?'current':'machine')));
+    }
     const selected = root._speedBaselineWindow;
     const summary = records?.[selected];
     const baseline = windows?.[selected]?.tps;
     const current = status?.currentMatches === false ? null : (status?.currentTps ?? tps);
-    const ready = !status?.shortReply && Number.isFinite(current) && current > 0 && baseline > 0;
+    const ready = (!mine || status?.accountMatches) && !status?.shortReply && Number.isFinite(current) && current > 0 && baseline > 0;
     const ratio = ready ? current / baseline : null;
     const level = !ready ? 'pending' : ratio >= .8 ? 'normal' : ratio >= .5 ? 'slow' : 'low';
+    pillSpeed.dataset.tier = ({normal:'green',slow:'yellow',low:'red'})[level] || 'unknown';
     const percent = ready ? Math.round(ratio * 100) + '%' : '—';
     const label = { normal:labels.speedPercentNormal, slow:labels.speedPercentSlow, low:labels.speedPercentLow }[level];
     const rate = v => Number.isFinite(v) && v > 0 ? v.toFixed(1) + ' tok/s' : '—';
@@ -2309,7 +2326,7 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
     put('speedModel', model || labels.currentModelName);
     put('speedPercentMain', ready ? label + ' · ' + percent : status?.shortReply ? labels.shortReply : baseline > 0 ? labels.waitingOutput : summary?.samples ? labels.nextTurnReady : labels.noMedian);
     put('speedNow', rate(current));
-    put('speedCounts', labels.speedCounts.replace('{total}',summary?.completed ?? summary?.samples ?? 0).replace('{valid}',summary?.samples ?? 0));
+    put('speedCounts', mine && !status?.accountKnown ? labels.unknownAccount : mine && !summary?.completed && status?.globalHistory?.all?.completed ? labels.oldSamples : labels.speedCounts.replace('{total}',summary?.completed ?? summary?.samples ?? 0).replace('{valid}',summary?.samples ?? 0));
     put('speedMedian', rate(baseline));
     const sustained = level === 'low' && d.generation?.duration >= 30 && d.generation?.output >= 300;
     put('speedPercentNote', status?.shortReply ? labels.shortHint : sustained ? labels.speedPercentSustained : labels.timeHint);
@@ -2630,10 +2647,10 @@ function pageMount(d, childAnchor = null, mainOptions = null) {
   activity.requestIndex = requestIndex;
   if (motionEnabled && !pillSpeed.hidden) {
     pillSpeed.dataset.motion = running ? 'active' : activity.coolUntil > now ? 'recent' : 'idle';
-    pillSpeed.dataset.tier = hasSpeed ? (tps >= 25 ? 'green' : tps >= 10 ? 'yellow' : 'red') : 'unknown';
+
   } else {
     pillSpeed.removeAttribute('data-motion');
-    pillSpeed.removeAttribute('data-tier');
+
   }
   for (const node of [contextPill, ...contextPill.querySelectorAll('[title]')]) node.removeAttribute('title');
   const quotaPill = root.querySelector('[data-el="grpQuota"] .dk-pill');

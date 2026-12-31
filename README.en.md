@@ -33,7 +33,7 @@ It adds a strip between the permission and model controls. Open Codex as usual. 
 | Context | Latest input tokens divided by the effective window reported by the chat. Hover over the fraction to see the model default, maximum and effective percentage. The colored segments are estimates. |
 | Cache | Share of the latest input served from cache. Yellow at 25 minutes and red at 30 minutes are idle reminders. They cannot establish eviction. |
 | Speed | Output tokens including reasoning divided by turn duration, including tools. TTFT appears when the first-token delay is available. |
-| Relative speed | Turn average divided by the median of earlier eligible turns for this model and speed group. The default is all time in this chat. |
+| Relative speed | Turn average divided by the median of earlier eligible turns for this model and speed group. Defaults to all chats on this account. |
 | Clock and calendar | Remaining five-hour and weekly quota, when available. Hover for reset times. |
 
 ### Relative speed (beta)
@@ -44,7 +44,9 @@ If the historical median for this model and speed group is 40 tok/s and this tur
 
 Enable **Relative speed (beta)** in the main panel, then click the speed capsule. **Auto** follows the Codex picker for this chat. Standard and 1.5× samples are grouped separately by model. The first observed selection is kept for the turn. Changes during generation apply next turn. **Local group** means the picker was unavailable. The current selection cannot identify past turns.
 
-Choose **This chat** or **All chats**, then all time, 5 min, 30 min, 5 h or 24 h. Only completed turns with at least 64 output tokens and positive duration count. The current turn is excluded. All chats covers chats the capsule has read on this device. The capsule shows a waiting state until a comparison is possible.
+Each model and speed tier defaults to this account, all chats and all time. Combine This account or All on device with This chat or All chats. The selected comparison colors both tok/s and relative speed. Below 50% is red, 50% to under 80% is amber and 80% or more is green. Short replies count only as completions. Unavailable comparisons stay neutral.
+
+The capsule reads `tokens.account_id` from the local Codex `auth.json` and stores a salted identifier for each observed turn. It does not store credentials. Switching accounts does not reassign previously attributed turns. Legacy and unattributed samples remain available under All on device. Migration preserves a `speed-baselines.json.pre-050` backup.
 
 - **Use the tier button only to correct misidentification.** Click **Standard** or **1.5×** to override the group for this chat until you choose **Auto**. This affects statistics for the current and future turns only. It cannot change Codex speed.
 - **Move chat history to 1.5×** moves past samples from this chat out of the standard group. Undo restores their previous groups. The switch stays unchanged. Use only if all previous turns were Fast.
@@ -53,7 +55,7 @@ Choose **This chat** or **All chats**, then all time, 5 min, 30 min, 5 h or 24 h
 ## Install
 
 1. Install the Microsoft Store edition of Codex and [Node.js](https://nodejs.org/) 22.4 or newer. The installer uses Windows PowerShell 5.1 and .NET Framework.
-2. Download the [Windows ZIP](https://github.com/mahorinpa/codex-capsule/releases/download/v0.4.3/codex-capsule-0.4.3-windows-x64.zip) from [**Releases**](https://github.com/mahorinpa/codex-capsule/releases/tag/v0.4.3), or choose **Code → Download ZIP** for the source. Extract the entire folder and run `Install.cmd`.
+2. Download the [Windows ZIP](https://github.com/mahorinpa/codex-capsule/releases/download/v0.5.0/codex-capsule-0.5.0-windows-x64.zip) from [**Releases**](https://github.com/mahorinpa/codex-capsule/releases/tag/v0.5.0), or choose **Code → Download ZIP** for the source. Extract the entire folder and run `Install.cmd`.
 3. Fully quit Codex, including the tray instance, then open it normally. On a fresh launch, Codex may close and reopen once. The capsule appears when the composer is visible.
 
 After extraction, compare the ZIP SHA-256 with the matching .sha256 release asset before running anything. After reopening Codex, open a chat. A brief confirmation appears above the capsule on the first verified mount. To check again, run the command below.
@@ -74,12 +76,12 @@ Upgrades keep the prior app under `%LOCALAPPDATA%\CodexCapsule\previous-*` and r
 [Windows agent guide](docs/windows-install.md) · [Response file](install.response.json)
 
 ~~~text
-Install Codex Capsule from https://github.com/mahorinpa/codex-capsule/releases/tag/v0.4.3. Follow docs/windows-install.md and use install.response.json. Run the read-only checks first. Do not quit Codex or modify shortcuts. Report the version, watcher status and whether embedding was verified. After installation, explain automatic speed tracking and when to correct a misidentified tier.
+Install Codex Capsule from https://github.com/mahorinpa/codex-capsule/releases/tag/v0.5.0. Follow docs/windows-install.md and use install.response.json. Run the read-only checks first. Do not quit Codex or modify shortcuts. Report the version, watcher status and whether embedding was verified. After installation, explain automatic speed tracking and when to correct a misidentified tier.
 ~~~
 
 ### Capsule updates
 
-**Upgrading from v0.3.9–v0.4.2** Check for updates in the main popover, select **Update** and wait for v0.4.3. If interrupted, extract the [v0.4.3 ZIP](https://github.com/mahorinpa/codex-capsule/releases/download/v0.4.3/codex-capsule-0.4.3-windows-x64.zip) and run `Install.cmd` over the existing installation. No uninstall is needed.
+**Upgrading from v0.3.9–v0.4.3** Check for updates in the main popover, select **Update** and wait for v0.5.0. If interrupted, extract the [v0.5.0 ZIP](https://github.com/mahorinpa/codex-capsule/releases/download/v0.5.0/codex-capsule-0.5.0-windows-x64.zip) and run `Install.cmd` over the existing installation. No uninstall is needed.
 
 Upgrades from v0.3.x use the full installer. From v0.4.0 onward, compatible updates download only changed files or a lightweight runtime package.
 

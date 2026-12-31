@@ -33,7 +33,7 @@ Codex Capsule 仅将 agy-capsule 的**对话框内嵌胶囊**移植到 Windows �
 | 上下文 | 最近一次输入量 ÷ 本会话报告的有效窗口。悬停容量数字可查看模型默认值、最大可配置值和有效比例。彩色分段为估算。 |
 | 缓存 | 最近一次输入中命中缓存的比例。闲置 25 分钟变黄、30 分钟变红，仅提醒记录已久，无法确认服务端缓存是否失效。 |
 | 生成速度 | 本轮输出量（含思考）÷ 本轮用时（含工具执行）。有首个 token 等待时间时显示 TTFT。 |
-| 速度百分比 | 本轮均速 ÷ 同模型、同速度档位的历史中位数。默认选择本会话全历史。 |
+| 速度百分比 | 本轮均速 ÷ 同模型、同速度档位的历史中位数。默认选择本账号的全 Codex 历史。 |
 | 时钟和日历 | 分别显示 5 小时和每周剩余额度。悬停查看重置倒计时，实际项目取决于可用数据。 |
 
 ### 速度百分比（测试）
@@ -44,7 +44,9 @@ Codex Capsule 仅将 agy-capsule 的**对话框内嵌胶囊**移植到 Windows �
 
 开启主胶囊里的**速度百分比（测试）**，点击独立速度胶囊即可查看档位。默认**自动跟随**当前会话的 Codex 速度选择，按模型分别统计普通和 1.5 倍速。每轮以首次观测到的档位为准，生成中切换从下一轮生效。未能读取界面时显示「本地分组」，不能凭当前选择推断旧轮次。
 
-先选**本会话**或**全 Codex**，再选全历史、5 分钟、30 分钟、5 小时或 24 小时。只统计已完成、耗时大于零且输出至少 64 个 token 的轮次，排除当前对比轮次。全 Codex 仅涵盖本机胶囊读过的会话。数据不足时显示“速度 等待”。
+默认使用本账号、全 Codex、全历史。每个模型的普通和 1.5 倍速分别记忆选择。账号范围可选本账号或本机全部历史，会话范围可选本会话或全 Codex。两个范围可以组合。tok/s 和百分比共用所选基准，低于 50% 为红色，50% 至不足 80% 为黄色，达到 80% 为绿色。短回复仅计轮数，缺少可比数据时不着色。
+
+胶囊在本机读取 Codex 主目录中 `auth.json` 的 `tokens.account_id`，按轮次记录加盐后的标识，不保存登录凭据。切号不改变已经归属的轮次。旧记录和不能确定账号的轮次仅在本机全部历史中显示。首次迁移时保留 `speed-baselines.json.pre-050` 备份。
 
 - **仅在识别不准确时使用档位按钮**。点击「普通」或「1.5×」可手动纠正当前会话的统计分组，直到点击「恢复自动」。这只影响本轮及后续统计，不改变 Codex 的实际速度。
 - **将本会话历史移至 1.5 倍速**仅适用于确认过去所有轮次都使用快速档的会话。该操作会从常规组移出本会话已有样本，支持撤销。该操作不会改变上方开关。
@@ -53,7 +55,7 @@ Codex Capsule 仅将 agy-capsule 的**对话框内嵌胶囊**移植到 Windows �
 ## 安装
 
 1. 准备 Microsoft Store 版 Codex 和 [Node.js](https://nodejs.org/) 22.4 或更高版本。安装器使用系统自带的 Windows PowerShell 5.1 和 .NET Framework。
-2. 在 [**Releases**](https://github.com/mahorinpa/codex-capsule/releases/tag/v0.4.3) 下载 [Windows 安装包](https://github.com/mahorinpa/codex-capsule/releases/download/v0.4.3/codex-capsule-0.4.3-windows-x64.zip)，或用 **Code → Download ZIP** 下载源码。完整解压后双击 `Install.cmd`。
+2. 在 [**Releases**](https://github.com/mahorinpa/codex-capsule/releases/tag/v0.5.0) 下载 [Windows 安装包](https://github.com/mahorinpa/codex-capsule/releases/download/v0.5.0/codex-capsule-0.5.0-windows-x64.zip)，或用 **Code → Download ZIP** 下载源码。完整解压后双击 `Install.cmd`。
 3. 完全退出 Codex，包括托盘中的实例，再正常打开。冷启动时可能自动关闭并重开一次。进入有输入框的页面即可看到胶囊。
 
 运行前请核对 ZIP 的 SHA-256 与同版 .sha256 文件。重开 Codex 并进入对话后，首次验证成功时，胶囊上方会短暂显示确认提示。可用以下命令再次查询。
@@ -74,12 +76,12 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Codex
 [Windows 安装指南](docs/windows-install.md) · [应答文件](install.response.json)
 
 ~~~text
-请从 https://github.com/mahorinpa/codex-capsule 的 v0.4.3 Release  安装 Codex Capsule。按 docs/windows-install.md 操作，使用 install.response.json，先运行只读检查。不要退出 Codex 或修改快捷方式。请报告版本、后台运行状态，以及是否已在输入框验证内嵌。安装后请说明速度档位默认自动跟随，仅在识别有误时才需要手动纠正。
+请从 https://github.com/mahorinpa/codex-capsule 的 v0.5.0 Release  安装 Codex Capsule。按 docs/windows-install.md 操作，使用 install.response.json，先运行只读检查。不要退出 Codex 或修改快捷方式。请报告版本、后台运行状态，以及是否已在输入框验证内嵌。安装后请说明速度档位默认自动跟随，仅在识别有误时才需要手动纠正。
 ~~~
 
 ### 胶囊更新
 
-**从 v0.3.9–v0.4.2 升级**　在主胶囊中检查更新，点击「更新」后等待版本号变为 v0.4.3。若更新中断，解压 [v0.4.3 安装包](https://github.com/mahorinpa/codex-capsule/releases/download/v0.4.3/codex-capsule-0.4.3-windows-x64.zip) 并运行 `Install.cmd` 覆盖安装，无需卸载。
+**从 v0.3.9–v0.4.3 升级**　在主胶囊中检查更新，点击「更新」后等待版本号变为 v0.5.0。若更新中断，解压 [v0.5.0 安装包](https://github.com/mahorinpa/codex-capsule/releases/download/v0.5.0/codex-capsule-0.5.0-windows-x64.zip) 并运行 `Install.cmd` 覆盖安装，无需卸载。
 
 从 v0.3.x 升级会下载完整安装包。自 v0.4.0 起，兼容更新只下载变更文件或轻量运行包。
 
