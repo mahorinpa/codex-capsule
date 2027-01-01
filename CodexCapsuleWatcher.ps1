@@ -35,7 +35,7 @@ $lastState = ''
 $lastSignature = ''
 $lastPortFile = ''
 $lastPollStarted = [DateTime]::MinValue
-$lastRestart = [DateTime]::MinValue
+$restartBlockedUntil = [DateTime]::MinValue
 $pauseFile = Join-Path $logDir 'pause-auto-embed'
 $stopSignal = New-Object System.Threading.EventWaitHandle($false, [Threading.EventResetMode]::AutoReset, ($mutexName + '-Exit'))
 $tracked = $null
@@ -50,15 +50,22 @@ $version = (Get-Content (Join-Path $root 'package.json') -Raw -Encoding UTF8 | C
 function Save-CapsuleStatus([string]$State) {
   $client = if ($tracked -and !$tracked.Process.HasExited) { $tracked.Process }
   $worker = if ($child -and !$child.HasExited) { $child }
+  if ($client) { $client.Refresh() }
+  if ($State -eq 'verified' -and $client -and $client.MainWindowHandle -eq [IntPtr]::Zero) { $State = 'checking_composer' }
   if ($State -eq 'verified' -and (!$client -or !$worker)) { $State = 'waiting' }
   $receipt = "$State/$($client.Id)/$($worker.Id)"
   if ($receipt -eq $script:lastReceipt -and ([datetime]::UtcNow-$script:lastWrite).TotalSeconds -lt 15) { return }
   $path = Join-Path $logDir 'status.json'
+  $packageInfo = if ($client) { $identity } else { $null }
   try {
     $record = [ordered]@{ version=$version; state=$State; verified=($State -eq 'verified')
       updatedUtc=[datetime]::UtcNow.ToString('o'); watcherPid=$PID; desktopPid=$client.Id; sidecarPid=$worker.Id
       watcherStart=(Get-Process -Id $PID).StartTime.ToUniversalTime().Ticks.ToString()
       desktopStart=$(if ($client) { $client.StartTime.ToUniversalTime().Ticks.ToString() })
+      packageVerified=($State -ne 'stopped' -and $null -ne $client -and $identity.State -eq 'Ready')
+      packageState=$packageInfo.State
+      packageFullName=$packageInfo.Package
+      applicationId=$packageInfo.AppId
       sidecarStart=$(if ($worker) { $worker.StartTime.ToUniversalTime().Ticks.ToString() })
     }
     [IO.File]::WriteAllText("$path.tmp",($record | ConvertTo-Json -Compress))
@@ -109,9 +116,9 @@ try {
       } catch { Write-WatcherLog 'Invalid runtime pointer, using installed base' }
     }
   }
-  if ($AutoEmbed -and !$Once) {
+  if (!$Once) {
     Add-Type -Path (Join-Path $root 'codex\ColdStart.cs')
-    Write-WatcherLog "Automatic embedding enabled watcher=$PID"
+    if ($AutoEmbed) { Write-WatcherLog "Automatic embedding enabled watcher=$PID" }
   }
   do {
     if ($tracked -and $tracked.Process.HasExited) {
@@ -129,9 +136,9 @@ try {
         if ($desktopProcesses.Count -and (!$executable -or !(Test-Path -LiteralPath $executable -PathType Leaf) -or
             ([DateTime]::UtcNow - $packageChecked).TotalSeconds -ge 60 -or
             ($desktopProcesses.Path -notcontains $executable -and ([DateTime]::UtcNow - $packageChecked).TotalSeconds -ge 2))) {
-          $install = Get-AppxPackage -Name OpenAI.Codex -ErrorAction Stop |
-            Where-Object PackageFamilyName -eq 'OpenAI.Codex_2p2nqsd0c76g0' | Select-Object -First 1
-          $executable = if ($install) { Join-Path $install.InstallLocation 'app\ChatGPT.exe' } else { '' }
+          $executable = ''
+          $target = Resolve-CapsuleTarget
+          $executable = $target.Executable
           $packageChecked = [DateTime]::UtcNow
         }
         $roots = @()
@@ -140,14 +147,22 @@ try {
         }
         if ($roots.Count) {
           $tracked = $roots[0]
+          if (!$Once) {
+            $identity = Get-CapsuleIdentity $tracked.Process $target
+            Write-WatcherLog "source=watcher pid=$($tracked.Process.Id) identity=$($identity.State) package=$($identity.Package) app=$($identity.AppId)"
+            if ($identity.State -notin @('Ready','NoPackage')) { $tracked.Kind = 'Custom' }
+          }
           $age = Get-CapsuleAge $tracked
           $mountRetries = 0
           $idle = if ($AutoEmbed -and !$Once) { [CodexCapsule.ColdStart]::IdleMilliseconds() } else { -1 }
-          $decision = Get-CapsuleLaunchDecision $tracked.Kind $roots.Count $age ($tracked.Born -lt $watchStarted) ($AutoEmbed -and !$Once) (([DateTime]::UtcNow - $lastRestart).TotalSeconds -lt 10) (Test-Path -LiteralPath $pauseFile) $idle
+          $decision = Get-CapsuleLaunchDecision $tracked.Kind $roots.Count $age ($tracked.Born -lt $watchStarted) ($AutoEmbed -and !$Once) ([DateTime]::UtcNow -lt $restartBlockedUntil) (Test-Path -LiteralPath $pauseFile) $idle
           if (!$Once) { Write-WatcherLog ("Launch pid={0} kind={1} ageMs={2:N0} decision={3}" -f $tracked.Process.Id,$tracked.Kind,$age,$decision) }
           if ($decision -eq 'Restart') {
-            $result = Restart-ColdCodex $tracked $executable $desktop $pauseFile
-            $lastRestart = [DateTime]::UtcNow
+            try { $result = Restart-ColdCodex $tracked $executable $desktop $pauseFile }
+            catch { $result = "RestartError hr=$($_.Exception.GetBaseException().HResult)" }
+            $restartBlockedUntil = [DateTime]::UtcNow.AddSeconds(10)
+            # Do not close a delayed plain recovery after a failed activation.
+            if ($result -match '^(ActivationFailed|Unverified|RestartError|Ambiguous)') { $restartBlockedUntil = [DateTime]::UtcNow.AddSeconds(60) }
             Write-WatcherLog "Cold launch pid=$($tracked.Process.Id) $result"
           }
         }
@@ -178,7 +193,8 @@ try {
       }
       if (!$launchReported -and $child -and !$child.HasExited) {
         $tail = Get-Content -LiteralPath (Join-Path $logDir 'server.err.log') -Tail 10 -ErrorAction SilentlyContinue
-        if ($tail -match ("composer mounted, toolbar geometry verified run=" + $env:CAPSULE_RUN_ID + '$') -and !$tracked.Process.HasExited -and !$child.HasExited) {
+        $tracked.Process.Refresh()
+        if ($tracked.Process.MainWindowHandle -ne [IntPtr]::Zero -and $tail -match ("composer mounted, toolbar geometry verified run=" + $env:CAPSULE_RUN_ID + '$') -and !$tracked.Process.HasExited -and !$child.HasExited) {
           Write-WatcherLog "Verified inline capsule in Codex pid=$($tracked.Process.Id)"
           if ($trial) {
             try {
@@ -189,7 +205,7 @@ try {
             } catch { Undo-CapsuleTrial; continue }
           }
           $launchReported = $true
-          $lastRestart = [DateTime]::MinValue
+          $restartBlockedUntil = [DateTime]::MinValue
         } elseif (!$trial -and $mountRetries -lt 2 -and ([DateTime]::UtcNow-$lastPollStarted).TotalSeconds -gt 60) {
           $mountRetries++
           Write-WatcherLog "Retry unverified capsule sidecar ($mountRetries/2)"

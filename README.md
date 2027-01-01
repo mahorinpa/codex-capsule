@@ -55,7 +55,7 @@ Codex Capsule 仅将 agy-capsule 的**对话框内嵌胶囊**移植到 Windows �
 ## 安装
 
 1. 准备 Microsoft Store 版 Codex 和 [Node.js](https://nodejs.org/) 22.4 或更高版本。安装器使用系统自带的 Windows PowerShell 5.1 和 .NET Framework。
-2. 在 [**Releases**](https://github.com/mahorinpa/codex-capsule/releases/tag/v0.5.0) 下载 [Windows 安装包](https://github.com/mahorinpa/codex-capsule/releases/download/v0.5.0/codex-capsule-0.5.0-windows-x64.zip)，或用 **Code → Download ZIP** 下载源码。完整解压后双击 `Install.cmd`。
+2. 在 [**Releases**](https://github.com/mahorinpa/codex-capsule/releases/tag/v0.5.1) 下载 [Windows 安装包](https://github.com/mahorinpa/codex-capsule/releases/download/v0.5.1/codex-capsule-0.5.1-windows-x64.zip)，或用 **Code → Download ZIP** 下载源码。完整解压后双击 `Install.cmd`。
 3. 完全退出 Codex，包括托盘中的实例，再正常打开。冷启动时可能自动关闭并重开一次。进入有输入框的页面即可看到胶囊。
 
 运行前请核对 ZIP 的 SHA-256 与同版 .sha256 文件。重开 Codex 并进入对话后，首次验证成功时，胶囊上方会短暂显示确认提示。可用以下命令再次查询。
@@ -76,12 +76,14 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Codex
 [Windows 安装指南](docs/windows-install.md) · [应答文件](install.response.json)
 
 ~~~text
-请从 https://github.com/mahorinpa/codex-capsule 的 v0.5.0 Release  安装 Codex Capsule。按 docs/windows-install.md 操作，使用 install.response.json，先运行只读检查。不要退出 Codex 或修改快捷方式。请报告版本、后台运行状态，以及是否已在输入框验证内嵌。安装后请说明速度档位默认自动跟随，仅在识别有误时才需要手动纠正。
+请从 https://github.com/mahorinpa/codex-capsule 的 v0.5.1 Release  安装 Codex Capsule。按 docs/windows-install.md 操作，使用 install.response.json，先运行只读检查。不要退出 Codex 或修改快捷方式。请报告版本、后台运行状态，以及是否已在输入框验证内嵌。安装后请说明速度档位默认自动跟随，仅在识别有误时才需要手动纠正。
 ~~~
 
 ### 胶囊更新
 
-**从 v0.3.9–v0.4.3 升级**　在主胶囊中检查更新，点击「更新」后等待版本号变为 v0.5.0。若更新中断，解压 [v0.5.0 安装包](https://github.com/mahorinpa/codex-capsule/releases/download/v0.5.0/codex-capsule-0.5.0-windows-x64.zip) 并运行 `Install.cmd` 覆盖安装，无需卸载。
+**v0.5.1 修复了 Windows 上的 Skydive 启动问题。** 胶囊重开 Codex 时会保留程序包身份。本次更新需要完整安装包。如果当前进程已缺少身份，请在更新后保存工作，完全退出 Codex 再打开。运行 `Get-CapsuleStatus.ps1` 可分别查看 Windows 包身份（`packageVerified`）和胶囊内嵌状态（`verified`）。
+
+**从 v0.3.9–v0.5.0 升级**　在主胶囊中检查更新，点击「更新」后等待版本号变为 v0.5.1。若更新中断，解压 [v0.5.1 安装包](https://github.com/mahorinpa/codex-capsule/releases/download/v0.5.1/codex-capsule-0.5.1-windows-x64.zip) 并运行 `Install.cmd` 覆盖安装，无需卸载。
 
 从 v0.3.x 升级会下载完整安装包。自 v0.4.0 起，兼容更新只下载变更文件或轻量运行包。
 

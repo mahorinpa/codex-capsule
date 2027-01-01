@@ -3,7 +3,15 @@ $ErrorActionPreference = 'Stop'
 $exe = 'C:\Program Files\WindowsApps\OpenAI.Codex_26.1_x64__2p2nqsd0c76g0\app\ChatGPT.exe'
 $base = '"' + $exe + '" '
 $test = 'C:\Example Profile\desktop'
+$aliasRoot=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Microsoft\WindowsApps'
+$familyAlias=Join-Path $aliasRoot 'OpenAI.Codex_2p2nqsd0c76g0\chatgpt-desktop.exe'
 $fixtures = @(
+  @(('"'+$familyAlias+'" --user-data-dir="'+$test+'"'),$test,'Plain'),
+  @(('"'+$familyAlias+'" --user-data-dir="'+$test+'" --remote-debugging-port=0'),$test,'Debug'),
+  @(('"'+$familyAlias+'" --user-data-dir="'+$test+'" --remote-debugging-port=0'),'','OtherProfile'),
+  @(('"'+$aliasRoot+'\chatgpt-desktop.exe"'),'','Plain'),
+  @(('"'+$aliasRoot+'\openai-skydive-taskbar.exe"'),'','Unknown'),
+  @('"C:\unrelated\chatgpt-desktop.exe"','','Unknown'),
   @($base,'','Plain'),
   @(($base+'--remote-debugging-address=127.0.0.1 --remote-debugging-port=0'),'','Debug'),
   @(($base+'--remote-debugging-address=0.0.0.0 --remote-debugging-port=0'),'','Custom'),
@@ -14,6 +22,7 @@ $fixtures = @(
   @(($base+'--user-data-dir="'+$test+'"'),'','OtherProfile'),
   @(($base+'--user-data-dir="'+$test+'"'),$test,'Plain'),
   @(($base+'--user-data-dir="'+$test+'" --remote-debugging-port=0'),$test,'Debug'),
+  @(($base+'--open-skydive --remote-debugging-port=0'),'','Custom'),
   @($base,$test,'OtherProfile'),
   @('C:\Other\ChatGPT.exe','','Unknown'),
   @('','','Unknown')
@@ -44,6 +53,81 @@ foreach ($age in @(3602,4080,4244,4908)) {
   if ((Get-CapsuleLaunchDecision Plain 1 $age $false $true $false $false 500) -ne 'Existing') { throw 'User input ignored' }
 }
 if ((Get-CapsuleLaunchDecision Plain 1 9000 $false $true $false $false 10000) -ne 'Existing') { throw 'Old process' }
+& {
+  $family = 'OpenAI.Codex_2p2nqsd0c76g0'
+  $version = 'v1'
+  $entries = @(
+    [pscustomobject]@{Id='Skydive';Executable='app/ChatGPT.exe'},
+    [pscustomobject]@{Id='App';Executable='app/ChatGPT.exe'}
+  )
+  function Get-AppxPackage { [pscustomobject]@{PackageFamilyName=$family;PackageFullName=$version;InstallLocation="C:\$version";Status='Ok'} }
+  function Get-AppxPackageManifest { [pscustomobject]@{Package=@{Applications=@{Application=$entries}}} }
+  function Test-Path { $true }
+  $t = Resolve-CapsuleTarget
+  if ($t.AppId -cne "$family!App" -or $t.Package -ne 'v1') { throw 'Wrong package entry' }
+  if ($t.AliasPath) { throw 'Invented missing alias' }
+  $previousHome=$env:CODEX_HOME
+  $previousProfile=$env:CODEX_SWITCHER_CAPSULE_PROFILE
+  try {
+    $env:CODEX_SWITCHER_CAPSULE_PROFILE='C:\Example Profile'
+    $env:CODEX_HOME='C:\Example Profile\codex'
+    $failed=$false
+    try { New-CapsuleManager $t $test | Out-Null } catch { $failed=$_.Exception.Message -like 'Package execution alias*' }
+    if (!$failed) { throw 'Isolated session could use default home' }
+    $env:CODEX_HOME='C:\Different\codex'
+    $failed=$false
+    try { New-CapsuleManager $t $test | Out-Null } catch { $failed=$_.Exception.Message -like 'Mismatched*' }
+    if (!$failed) { throw 'Inconsistent profile accepted' }
+  } finally {
+    $env:CODEX_HOME=$previousHome
+    $env:CODEX_SWITCHER_CAPSULE_PROFILE=$previousProfile
+  }
+  $entries[1] | Add-Member NoteProperty Extensions @{Extension=@{AppExecutionAlias=@{ExecutionAlias=@{Alias='chatgpt-desktop.exe'}}}}
+  if ((Resolve-CapsuleTarget).AliasPath -ne $familyAlias) { throw 'Wrong execution alias' }
+  $version = 'v2'
+  if ((Resolve-CapsuleTarget).Executable -ne 'C:\v2\app\ChatGPT.exe') { throw 'Stale registration' }
+  foreach ($case in @(
+    @('v1',$t.AppId,'Ready'),@('v2',$t.AppId,'WrongPackage'),@('v1',"$family!Skydive",'WrongApplication'),
+    @('Exited',$t.AppId,'Exited'),@('NoPackage(15700)','QueryError(15703)','NoPackage'),@('v1','QueryError(5)','QueryFailed')
+  )) {
+    if ((Resolve-CapsuleIdentity $case[0] $case[1] $t).State -ne $case[2]) { throw "Identity $($case[2])" }
+  }
+  $manager = [pscustomobject]@{Calls=0;LastArgs='';FailAll=$false}
+  $manager | Add-Member ScriptMethod Activate {
+    param($name,$options)
+    $this.Calls++
+    $this.LastArgs=$options
+    if ($this.Calls -eq 1 -or $this.FailAll) { throw 'Simulated failure' }
+    return 543
+  }
+  function Get-CapsuleRoots { if ($existingRoot) { $existingRoot } }
+  $existingRoot=$null
+  $result=Start-CapsuleRegistered $manager $t $test
+  if ($result -notlike '*recovery=RegisteredPlain*' -or $manager.LastArgs -ne ('--user-data-dir="'+$test+'"') -or $manager.Calls -ne 2) { throw "Invalid recovery $result" }
+  $manager.Calls=0
+  $manager.FailAll=$true
+  if ((Start-CapsuleRegistered $manager $t $test) -notlike '*recovery=Failed*' -or $manager.Calls -ne 2) { throw 'Unbounded retries' }
+  $manager.Calls=0
+  $existingRoot=[pscustomobject]@{Kind='Plain'}
+  if ((Start-CapsuleRegistered $manager $t $test) -notlike '*existing=1*' -or $manager.Calls -ne 1) { throw 'Existing instance reopened' }
+  # Simulate repeated registered launches with short-lived activation PIDs.
+  # This exercises PID matching only, without any real account operation.
+  $manager.FailAll=$false
+  $manager.Calls=2
+  function Get-CapsuleIdentity { [pscustomobject]@{State='Ready';Package=$t.Package;AppId=$t.AppId} }
+  foreach ($mainPid in @(8101,8102,8103)) {
+    $existingRoot=[pscustomobject]@{Kind='Debug';Born=[datetime]::UtcNow;Process=@{Id=$mainPid;HasExited=$false}}
+    $result=Start-CapsuleRegistered $manager $t $test
+    if ($result -notlike "Registered requestedPid=543 pid=$mainPid *") { throw "Forwarder mistaken for main process: $result" }
+    if ($manager.LastArgs -ne ('--remote-debugging-address=127.0.0.1 --remote-debugging-port=0 --user-data-dir="'+$test+'"')) { throw 'Launch arguments changed' }
+  }
+  $entries=@($entries[0])
+  $rejected=$false
+  try { Resolve-CapsuleTarget | Out-Null } catch { $rejected=$true }
+  if (!$rejected) { throw 'Skydive was accepted as the main app' }
+  Write-Output 'PASS package registration, upgrade, process identity, existing instance and bounded recovery.'
+}
+
 Add-Type -Path "$PSScriptRoot\ColdStart.cs"
 if ([CodexCapsule.ColdStart]::IdleMilliseconds() -lt 0) { throw 'Idle clock unavailable' }
 foreach($file in (Get-ChildItem -LiteralPath (Split-Path -Parent $PSScriptRoot) -Filter '*.ps1')) {

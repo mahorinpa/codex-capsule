@@ -41,4 +41,44 @@ namespace CodexCapsule {
             } finally { RmEndSession(handle); }
         }
     }
+
+    [ComImport, Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")]
+    class ActivationManager {}
+    [ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IActivation {
+        [PreserveSig] int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string id,
+            [MarshalAs(UnmanagedType.LPWStr)] string args, uint options, out uint pid);
+    }
+    public sealed class PackageLaunch : IDisposable {
+        readonly IActivation manager;
+        readonly string alias;
+        public PackageLaunch() { manager=(IActivation)new ActivationManager(); }
+        public PackageLaunch(string aliasPath) { alias=aliasPath; }
+        public void Dispose() { if (manager!=null) Marshal.FinalReleaseComObject(manager); }
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]
+        static extern int GetPackageFullName(IntPtr process,ref uint length,StringBuilder name);
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]
+        static extern int GetApplicationUserModelId(IntPtr process,ref uint length,StringBuilder name);
+        public static string Identity(Process process, bool app) {
+            try {
+                if (process.HasExited) return "Exited";
+                uint length=512;
+                var name=new StringBuilder((int)length);
+                int code=app ? GetApplicationUserModelId(process.Handle,ref length,name) :
+                    GetPackageFullName(process.Handle,ref length,name);
+                if (process.HasExited) return "Exited";
+                return code==0 ? name.ToString() : code==15700 ? "NoPackage(15700)" : "QueryError("+code+")";
+            } catch (InvalidOperationException) { return "Exited"; }
+              catch (System.ComponentModel.Win32Exception e) { return "QueryError("+e.NativeErrorCode+")"; }
+        }
+        public int Activate(string id,string args) {
+            if (alias != null) {
+                var info = new ProcessStartInfo(alias,args) { UseShellExecute=true };
+                using (var child = Process.Start(info)) { return child.Id; }
+            }
+            uint pid;
+            Marshal.ThrowExceptionForHR(manager.ActivateApplication(id,args,0,out pid));
+            return checked((int)pid);
+        }
+    }
 }

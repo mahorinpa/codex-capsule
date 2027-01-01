@@ -55,7 +55,7 @@ The capsule reads `tokens.account_id` from the local Codex `auth.json` and store
 ## Install
 
 1. Install the Microsoft Store edition of Codex and [Node.js](https://nodejs.org/) 22.4 or newer. The installer uses Windows PowerShell 5.1 and .NET Framework.
-2. Download the [Windows ZIP](https://github.com/mahorinpa/codex-capsule/releases/download/v0.5.0/codex-capsule-0.5.0-windows-x64.zip) from [**Releases**](https://github.com/mahorinpa/codex-capsule/releases/tag/v0.5.0), or choose **Code → Download ZIP** for the source. Extract the entire folder and run `Install.cmd`.
+2. Download the [Windows ZIP](https://github.com/mahorinpa/codex-capsule/releases/download/v0.5.1/codex-capsule-0.5.1-windows-x64.zip) from [**Releases**](https://github.com/mahorinpa/codex-capsule/releases/tag/v0.5.1), or choose **Code → Download ZIP** for the source. Extract the entire folder and run `Install.cmd`.
 3. Fully quit Codex, including the tray instance, then open it normally. On a fresh launch, Codex may close and reopen once. The capsule appears when the composer is visible.
 
 After extraction, compare the ZIP SHA-256 with the matching .sha256 release asset before running anything. After reopening Codex, open a chat. A brief confirmation appears above the capsule on the first verified mount. To check again, run the command below.
@@ -76,12 +76,14 @@ Upgrades keep the prior app under `%LOCALAPPDATA%\CodexCapsule\previous-*` and r
 [Windows agent guide](docs/windows-install.md) · [Response file](install.response.json)
 
 ~~~text
-Install Codex Capsule from https://github.com/mahorinpa/codex-capsule/releases/tag/v0.5.0. Follow docs/windows-install.md and use install.response.json. Run the read-only checks first. Do not quit Codex or modify shortcuts. Report the version, watcher status and whether embedding was verified. After installation, explain automatic speed tracking and when to correct a misidentified tier.
+Install Codex Capsule from https://github.com/mahorinpa/codex-capsule/releases/tag/v0.5.1. Follow docs/windows-install.md and use install.response.json. Run the read-only checks first. Do not quit Codex or modify shortcuts. Report the version, watcher status and whether embedding was verified. After installation, explain automatic speed tracking and when to correct a misidentified tier.
 ~~~
 
 ### Capsule updates
 
-**Upgrading from v0.3.9–v0.4.3** Check for updates in the main popover, select **Update** and wait for v0.5.0. If interrupted, extract the [v0.5.0 ZIP](https://github.com/mahorinpa/codex-capsule/releases/download/v0.5.0/codex-capsule-0.5.0-windows-x64.zip) and run `Install.cmd` over the existing installation. No uninstall is needed.
+**v0.5.1 on Windows** fixes missing package identity after Capsule reopens Codex. This could prevent Skydive from opening. The update requires the full installer. If the current process lacks package identity, save your work, quit Codex completely and reopen it after updating. Run `Get-CapsuleStatus.ps1` to check `packageVerified` (Windows identity) and `verified` (inline capsule) separately.
+
+**Upgrading from v0.3.9–v0.5.0** Check for updates in the main popover, select **Update** and wait for v0.5.1. If interrupted, extract the [v0.5.1 ZIP](https://github.com/mahorinpa/codex-capsule/releases/download/v0.5.1/codex-capsule-0.5.1-windows-x64.zip) and run `Install.cmd` over the existing installation. No uninstall is needed.
 
 Upgrades from v0.3.x use the full installer. From v0.4.0 onward, compatible updates download only changed files or a lightweight runtime package.
 

@@ -21,5 +21,7 @@ do {
   if ($status -eq 'verified' -or $timer.Elapsed.TotalSeconds -ge $WaitSeconds) { break }
   Start-Sleep -Milliseconds 500
 } while ($true)
-[ordered]@{version=$s.version;state=$status;verified=($status -eq 'verified');updatedUtc=$s.updatedUtc} | ConvertTo-Json -Compress
+[ordered]@{version=$s.version;state=$status;verified=($status -eq 'verified')
+  packageVerified=($status -notin @("missing","stale","unavailable","stopped") -and $s.packageVerified -eq $true)
+  packageState=$s.packageState;updatedUtc=$s.updatedUtc} | ConvertTo-Json -Compress
 if ($status -ne 'verified') { exit 2 }
